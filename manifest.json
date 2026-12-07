@@ -1,0 +1,26 @@
+{
+    "manifest_version": 3,
+    "name": "Tab Explorer",
+    "version": "0.1",
+    "action": {},
+    "commands": {
+        "open-page": {
+            "suggested_key": {
+                "default": "Ctrl+M",
+                "mac": "MacCtrl+M"
+            },
+            "description": "Opens the tab viewer"
+        }
+    },
+    "background": {
+        "service_worker": "background.js"
+    },
+    "permissions": [
+        "tabs",
+        "tabGroups",
+        "storage"
+    ],
+    "host_permissions": [
+        "<all_urls>"
+    ]
+}

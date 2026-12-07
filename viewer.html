@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Tab Explorer</title>
+    <style>
+        img {
+            pointer-events: none;
+        }
+
+        body {
+            margin: 8px;
+        }
+
+        /* Stays at the top while the page scrolls. The negative margins cancel
+           the body's so the bar runs edge to edge. */
+        #menuBar {
+            position: sticky;
+            top: 0;
+            z-index: 500;
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            margin: -8px -8px 8px;
+            padding: 4px 8px;
+            background-color: white;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+        }
+
+        .menuButton {
+            width: 24px;
+            height: 24px;
+            padding: 0;
+            border: none;
+            border-radius: 4px;
+            background: transparent center / 16px 16px no-repeat;
+            cursor: pointer;
+        }
+
+        .menuButton:hover {
+            background-color: #e8f0fe;
+        }
+
+        #closePageButton {
+            background-image: url("assets/close.svg");
+        }
+
+        .windowBox {
+            width: fit-content;
+            display: flex;
+            flex-wrap: wrap;
+            overflow: clip;
+            margin-right: -8px;
+        }
+
+        .windowSection {
+            margin-bottom: 8px;
+        }
+
+        .windowSection > summary {
+            font-weight: bold;
+            cursor: pointer;
+            margin-bottom: 8px;
+            user-select: none;
+        }
+
+        .onlyWindow > summary {
+            display: none;
+        }
+
+        /* Give an empty window something to drop into. */
+        .windowBox {
+            min-height: 24px;
+        }
+
+        .tabContainer, .tabGroupHeader {
+            left: -8px;
+            position: relative;
+            cursor: pointer;
+            border-radius: 6px;
+            border: black 1px solid;
+            margin-left: 8px;
+            margin-bottom: 8px;
+        }
+
+        .tabContainer {
+            padding: 8px;
+            width: 128px;
+            height: 96px;
+        }
+
+        .tabGroupHeader {
+            margin-left: 9px;
+            padding-right: 1px;
+            border-left: none;
+            height: stretch;
+            border-right: none;
+            width: fit-content;
+            margin-right: 0;
+            border-radius: 6px 0 0 6px;
+        }
+
+        .inTabGroup {
+            border-inline: none;
+            border-radius: 0;
+            margin-left: 0;
+            padding-left: 17px;
+        }
+        
+        .tabGroupHeader > div {
+            padding: 8px;
+            padding-right: 7.5px;
+            width: 128px;
+            height: 96px;
+            border-radius: 6px;
+            border: none;
+            outline: 1px solid black;
+            z-index: 100;
+            position: relative
+        }
+
+        .lastInGroup {
+            border-radius: 0 6px 6px 0;
+            border-right: 1px solid black;
+        }
+
+        .tabHeader {
+            display: flex;
+            font-size: 14px;
+            line-height: 16px;
+            white-space: nowrap;
+            overflow: clip;
+        }
+
+        .selectCheckbox {
+            display: none;
+            width: 16px;
+            height: 16px;
+            margin: 0 8px 0 0;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+
+        /* The checkbox takes the favicon's place on hover, or while the tab is ticked. */
+        .tabContainer:hover .selectCheckbox,
+        .tabContainer.selected .selectCheckbox {
+            display: inline-block;
+        }
+
+        .tabContainer:hover .favicon,
+        .tabContainer.selected .favicon {
+            display: none;
+        }
+
+        .tabContainer.selected {
+            outline: 2px solid #1a73e8;
+            outline-offset: -2px;
+        }
+
+        .dragCountBadge {
+            position: absolute;
+            right: 4px;
+            bottom: 4px;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            box-sizing: border-box;
+            border-radius: 10px;
+            background-color: #1a73e8;
+            color: white;
+            font: bold 12px/20px sans-serif;
+            text-align: center;
+        }
+
+        .tabTitle {
+            flex: 1;
+            min-width: 0;
+            overflow: clip;
+        }
+
+        .pinButton {
+            flex-shrink: 0;
+            padding: 0;
+            margin-right: 4px;
+            border: none;
+            background: transparent url("assets/pin.svg") center / 16px 16px no-repeat;
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+
+        /* Hovering the pin previews what clicking does. */
+        .pinButton:hover {
+            background-image: url("assets/unpin.svg");
+        }
+
+        #contextMenu {
+            position: fixed;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            min-width: 140px;
+            padding: 4px 0;
+            background-color: white;
+            border: 1px solid rgba(0, 0, 0, 0.25);
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        .contextMenuItem {
+            padding: 6px 12px;
+            border: none;
+            background-color: transparent;
+            text-align: left;
+            font: inherit;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .contextMenuItem:hover {
+            background-color: #e8f0fe;
+        }
+
+        .favicon {
+            width: 16px;
+            height: 16px;
+            margin-right: 8px;
+        }
+
+        .tabPreviewContainer {
+            margin-top: 8px;
+            text-align: center;
+        }
+
+        .tabPreviewContainer > img {
+            border-radius: 4px;
+        }
+
+
+        .tabGroupHeader {
+            cursor: grab;
+        }
+
+        /* Checkbox, name field and close button share one row at the top of the header. */
+        .groupTitle {
+            display: flex;
+            align-items: flex-start;
+        }
+
+        .groupSelectCheckbox {
+            display: none;
+            width: 16px;
+            height: 16px;
+            margin: 3px 6px 0 0;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+
+        /* Shown on hover, or while some or all of the group's tabs are ticked. */
+        .tabGroupHeader:hover .groupSelectCheckbox,
+        .tabGroupHeader.selected .groupSelectCheckbox,
+        .tabGroupHeader.partSelected .groupSelectCheckbox {
+            display: inline-block;
+        }
+
+        .groupTitleInput {
+            width: 100%;
+            min-width: 0;
+            display: block;
+            box-sizing: border-box;
+            font: inherit;
+            font-weight: bold;
+            background-color: rgba(255, 255, 255, 0.6);
+            border: 1px solid rgba(0, 0, 0, 0.3);
+            border-radius: 4px;
+            padding: 2px 4px;
+        }
+
+        .groupTitleInput:focus {
+            background-color: white;
+        }
+
+        .closeTabButton, .closeGroupButton {
+            padding: 0;
+            border: none;
+            background: transparent url("assets/close.svg") center / 16px 16px no-repeat;
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+            margin-left: 4px;
+            display: none;
+            cursor: pointer;
+        }
+
+        /* Line up with the name field, which is a little taller than the icon. */
+        .closeGroupButton {
+            margin-top: 3px;
+        }
+
+        .tabContainer:hover .closeTabButton,
+        .tabGroupHeader:hover .closeGroupButton {
+            display: unset;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="menuBar">
+        <button id="closePageButton" class="menuButton" aria-label="Close" title="Close Tab Explorer"></button>
+    </div>
+    <div id="boxOfTabs"></div>
+    <script src="viewer.js"></script>
+</body>
+
+</html>
