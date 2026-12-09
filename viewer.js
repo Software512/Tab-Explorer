@@ -160,9 +160,13 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     tabHeader.appendChild(checkbox);
     if (checkbox.checked) tabContainer.classList.add("selected");
     const favicon = document.createElement("IMG");
-    if (tab.favIconUrl) favicon.src = tab.favIconUrl;
-    // Extension pages (this one included) usually have no favicon of their own.
-    else if (/^(chrome|moz)-extension:\/\//.test(tab.url || "")) favicon.src = "assets/puzzle.svg";
+    // Another extension's page or icon can't be loaded from here (the browser
+    // blocks it and logs an error), so those get the puzzle piece instead. So do
+    // extension pages with no favicon, this one included.
+    const isExtension = (url) => /^(chrome|moz)-extension:\/\//.test(url || "");
+    const isOtherExtension = (url) => isExtension(url) && !url.startsWith(location.origin + "/");
+    if (tab.favIconUrl && !isOtherExtension(tab.favIconUrl) && !isOtherExtension(tab.url)) favicon.src = tab.favIconUrl;
+    else if (isExtension(tab.url) || isOtherExtension(tab.favIconUrl)) favicon.src = "assets/puzzle.svg";
     favicon.className = "favicon";
     tabHeader.appendChild(favicon);
     const tabTitle = document.createElement("SPAN");
@@ -215,12 +219,36 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
 browser.tabGroups.onCreated.addListener(scheduleRender);
 
 // When this Tab Explorer tab is moved to another window, bring that window to the front.
-browser.tabs.onAttached.addListener((tabId, attachInfo) => {
-    if (tabId === thisTabsID) {
-        browser.windows.update(attachInfo.newWindowId, { focused: true });
-        browser.tabs.update(tabId, { active: true });
-    }
+// This fires while the tab is still being dragged in the tab strip, when the
+// browser refuses tab edits, so wait for the drag to finish.
+// While being dragged the tab can pass through short-lived windows, so look up
+// where it is on each try rather than using the window from the event.
+var attachSeq = 0;
+browser.tabs.onAttached.addListener((tabId) => {
+    if (tabId !== thisTabsID) return;
+    const seq = ++attachSeq;
+    whenTabsEditable(async () => {
+        if (seq !== attachSeq) return;  // attached again since; that call takes over
+        const tab = await browser.tabs.get(tabId);
+        await browser.windows.update(tab.windowId, { focused: true });
+        await browser.tabs.update(tabId, { active: true });
+    }).catch((error) => console.error(error));
 });
+
+// Run fn, retrying with a growing delay (up to about half a minute in all)
+// while the browser rejects tab edits because the user is dragging a tab.
+async function whenTabsEditable(fn) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await fn();
+        } catch (error) {
+            // "No window with id" too: the window it was in during the drag is gone.
+            const busy = /user may be dragging a tab|no window with id/i.test(String(error && error.message || error));
+            if (!busy || attempt >= 40) throw error;
+            await new Promise((resolve) => setTimeout(resolve, Math.min(50 * 2 ** attempt, 1000)));
+        }
+    }
+}
 browser.tabGroups.onUpdated.addListener(scheduleRender);
 browser.tabGroups.onRemoved.addListener(scheduleRender);
 browser.tabGroups.onMoved.addListener(scheduleRender);
@@ -287,6 +315,15 @@ function syncGroupCheckboxes() {
         header.classList.toggle("selected", all);
         header.classList.toggle("partSelected", some);
     }
+}
+
+function clearSelection() {
+    if (!selectedTabs.size) return;
+    for (const el of document.querySelectorAll(".tabContainer.selected")) setSelected(el, false);
+    selectedTabs.clear();  // also any ticked tabs not on the page right now
+    lastCheckedTabId = null;
+    document.body.classList.remove("anySelected");
+    syncGroupCheckboxes();
 }
 
 function onGroupCheckboxClick(e, groupHeader) {
@@ -363,6 +400,13 @@ addEventListener("click", async (e) => {
         // Close this Tab Explorer tab.
         const current = await browser.tabs.getCurrent();
         browser.tabs.remove(current.id);
+        return;
+    }
+    // A click on blank space (not a tab, group, window title, menu or the
+    // right-click menu) unticks every tab. Browsers don't send a click after a
+    // drag or a touch scroll, and touch drags swallow theirs.
+    if (!e.target.closest(".tabContainer, .tabGroupHeader, .windowSection > summary, #menuBar, #contextMenu")) {
+        clearSelection();
         return;
     }
     const groupHeader = e.target.closest(".tabGroupHeader");
@@ -478,9 +522,10 @@ function beginDrag(el) {
     const tabUnit = el.classList.contains("selected")
         ? [...document.querySelectorAll(".tabContainer.selected")]
         : [el];
-    // The ticked tabs are exactly one whole group: move them as that group so
-    // they stay in it, the same as dragging the group by its header.
-    const wholeGroup = !isGroup && el.classList.contains("selected") && wholeGroupId(windowBox, tabUnit);
+    // The ticked tabs are exactly one whole group, or the grabbed tab is the
+    // only tab of its group: move them as that group so they stay in it, the
+    // same as dragging the group by its header.
+    const wholeGroup = !isGroup && wholeGroupId(windowBox, tabUnit);
     if (wholeGroup !== false) {
         isGroup = true;
         groupId = wholeGroup;
