@@ -167,6 +167,7 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     tabHeader.appendChild(favicon);
     const tabTitle = document.createElement("SPAN");
     tabTitle.textContent = tab.title;
+    tabTitle.title = tab.title;  // full name on hover, as it may be cut off
     tabTitle.className = "tabTitle";
     if (tab.pinned) {
         // Before the title, so it doesn't sit under the close button.
@@ -446,36 +447,88 @@ function groupMembers(windowBox, groupId) {
 }
 
 addEventListener("dragstart", (e) => {
+    // A touch drag is already under way (or the finger was already moving):
+    // don't let the browser's long-press drag start a second one.
+    if (touch && touch.started) { e.preventDefault(); return; }
+    touch = null;
     const el = e.target.closest && e.target.closest(".tabContainer, .tabGroupHeader");
     if (!el) return;
-    const windowBox = el.parentElement;
-    const groupId = parseInt(el.dataset.groupId, 10);
-    const isGroup = el.classList.contains("tabGroupHeader");
-    // Grabbing a ticked tab drags every ticked tab, in page order, pinned or not.
-    const tabUnit = el.classList.contains("selected")
-        ? [...document.querySelectorAll(".tabContainer.selected")]
-        : [el];
-    drag = {
-        type: isGroup ? "group" : "tab",
-        el,
-        targetBox: windowBox,    // the window section it will be dropped into
-        groupId,
-        targetGroupId: groupId,  // which group a dragged tab should end up in
-        unit: isGroup ? groupMembers(windowBox, groupId) : tabUnit,
-        dropped: false,
-        needsEnforce: false,     // set when the boxes were moved and pinned order must be re-checked
-        intent: null,            // what the boxes were last arranged for, so the same spot isn't redone
-    };
-    dragging = true;
+    const tabCount = beginDrag(el);
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData(thisTabsID.toString(), "Passport or not, data ain't crossing this window's border.");
-    if (!isGroup) setUngroupedDragImage(e, el, tabUnit.length);
+    // Some browsers only start a drag that carries data. One fixed type: a new
+    // type per tab made Windows register a new clipboard format for each,
+    // which made drags fail now and then. The drag itself is tracked in
+    // `drag`, which only exists on this page.
+    e.dataTransfer.setData("application/x-tab-explorer", "");
+    if (el.classList.contains("tabContainer")) setUngroupedDragImage(e, el, tabCount);
     // Fade the boxes once the browser has taken the drag image. They stay faded
     // wherever they are moved to, as a preview of where they'll end up.
     setTimeout(() => {
         if (drag) drag.unit.forEach((u) => u.style.opacity = "0.25");
     }, 0);
 });
+
+// Set up the drag state for grabbing a tab or group header. Used by both mouse
+// (native) and touch drags. Returns how many tabs are being carried.
+function beginDrag(el) {
+    const windowBox = el.parentElement;
+    let groupId = parseInt(el.dataset.groupId, 10);
+    let isGroup = el.classList.contains("tabGroupHeader");
+    // Grabbing a ticked tab drags every ticked tab, in page order, pinned or not.
+    const tabUnit = el.classList.contains("selected")
+        ? [...document.querySelectorAll(".tabContainer.selected")]
+        : [el];
+    // The ticked tabs are exactly one whole group: move them as that group so
+    // they stay in it, the same as dragging the group by its header.
+    const wholeGroup = !isGroup && el.classList.contains("selected") && wholeGroupId(windowBox, tabUnit);
+    if (wholeGroup !== false) {
+        isGroup = true;
+        groupId = wholeGroup;
+    }
+    // A mix of loose tabs and whole groups: the whole groups come along as
+    // groups (header and all) and stay intact; the other tabs go where dropped.
+    const keptTabs = new Set();
+    let unit = tabUnit;
+    if (!isGroup && tabUnit.length > 1) {
+        const keptHeaders = [];
+        for (const header of document.querySelectorAll(".tabGroupHeader")) {
+            const members = groupMembers(header.parentElement, header.dataset.groupId).slice(1);
+            if (members.length && members.every((m) => tabUnit.includes(m))) {
+                keptHeaders.push(header);
+                members.forEach((m) => keptTabs.add(m));
+            }
+        }
+        if (keptHeaders.length) {
+            // Headers go in front of their tabs: keep everything in page order.
+            unit = [...document.querySelectorAll(".tabContainer, .tabGroupHeader")]
+                .filter((b) => tabUnit.includes(b) || keptHeaders.includes(b));
+        }
+    }
+    drag = {
+        type: isGroup ? "group" : "tab",
+        el,
+        targetBox: windowBox,    // the window section it will be dropped into
+        groupId,
+        targetGroupId: groupId,  // which group a dragged tab should end up in
+        unit: isGroup ? groupMembers(windowBox, groupId) : unit,
+        keptTabs,                // dragged tabs whose whole group comes along; they keep that group
+        dropped: false,
+        needsEnforce: false,     // set when the boxes were moved and pinned order must be re-checked
+        intent: null,            // what the boxes were last arranged for, so the same spot isn't redone
+    };
+    dragging = true;
+    return tabUnit.length;
+}
+
+// If tabs are every tab of one group in this window (and nothing else), the
+// group's id; otherwise false.
+function wholeGroupId(windowBox, tabs) {
+    const groupId = parseInt(tabs[0].dataset.groupId, 10);
+    if (groupId == -1) return false;
+    if (!tabs.every((t) => t.parentElement === windowBox && parseInt(t.dataset.groupId, 10) === groupId)) return false;
+    const members = windowBox.querySelectorAll(`.tabContainer[data-group-id="${groupId}"]`);
+    return members.length === tabs.length ? groupId : false;
+}
 
 // Put the dragged tab or group at the very end of a window, outside any group.
 function moveToEnd(box) {
@@ -493,7 +546,9 @@ function moveToEnd(box) {
 // Pinned tabs can't be in a group, so a dragged pinned tab always ends up
 // outside one, whatever group is being hovered.
 function groupFor(el, targetGroupId) {
-    return el.classList.contains("pinned") ? -1 : targetGroupId;
+    if (el.classList.contains("pinned")) return -1;
+    if (drag && drag.keptTabs.has(el)) return parseInt(el.dataset.groupId, 10);
+    return targetGroupId;
 }
 
 // Pinned tabs always lead a window: no unpinned tab (or group) may sit in
@@ -525,13 +580,20 @@ function enforcePinOrder(box) {
 // to take its snapshot.
 function setUngroupedDragImage(e, el, count) {
     const rect = el.getBoundingClientRect();
-    const image = el.cloneNode(true);
-    image.removeAttribute("id");
-    image.classList.remove("inTabGroup", "lastInGroup");
-    image.style.backgroundColor = "lightgrey";
+    const image = makeDragImage(el, count);
     image.style.position = "fixed";
     image.style.top = "-1000px";
     image.style.left = "0";
+    document.body.appendChild(image);
+    e.dataTransfer.setDragImage(image, Math.min(e.clientX - rect.left, image.offsetWidth), e.clientY - rect.top);
+    setTimeout(() => image.remove(), 0);
+}
+
+function makeDragImage(el, count) {
+    const image = el.cloneNode(true);
+    image.removeAttribute("id");
+    image.classList.remove("inTabGroup", "lastInGroup");
+    if (el.classList.contains("tabContainer")) image.style.backgroundColor = "lightgrey";
     image.style.opacity = "1";
     if (count > 1) {
         // Several ticked tabs: show how many are coming along.
@@ -540,9 +602,7 @@ function setUngroupedDragImage(e, el, count) {
         badge.textContent = count;
         image.appendChild(badge);
     }
-    document.body.appendChild(image);
-    e.dataTransfer.setDragImage(image, Math.min(e.clientX - rect.left, image.offsetWidth), e.clientY - rect.top);
-    setTimeout(() => image.remove(), 0);
+    return image;
 }
 
 // Restyle every window's boxes so the faded preview looks exactly as it will
@@ -575,7 +635,9 @@ function restylePreview() {
     }
 }
 
-addEventListener("dragover", (e) => {
+addEventListener("dragover", onDragOver);
+
+function onDragOver(e) {
     handleDragOver(e);
     if (!drag) return;
     if (drag.needsEnforce) {
@@ -583,11 +645,11 @@ addEventListener("dragover", (e) => {
         enforcePinOrder(drag.targetBox);
     }
     if (drag.type === "tab") restylePreview();
-});
+}
 
 function handleDragOver(e) {
     e.preventDefault();
-    if (!drag || !e.dataTransfer.types.includes(thisTabsID.toString())) return;
+    if (!drag) return;
     e.dataTransfer.dropEffect = "move";
 
     // Passing over the menu bar leaves the boxes where they are.
@@ -634,11 +696,15 @@ function handleDragOver(e) {
         // tab joins it, the left half of the next box leaves it).
         drag.targetGroupId = targetIsHeader && before ? -1 : targetGroupId;
     }
-    // Dragging a whole group: never drop it inside another group (tabs can).
-    if (drag.type === "group" && targetGroupId != -1) {
+    // Dragging a whole group, or tabs that bring whole groups along: never drop
+    // it inside another group (loose tabs can). The loose tabs then end up
+    // outside any group too.
+    const carriesGroups = drag.type === "group" || drag.keptTabs.size > 0;
+    if (carriesGroups && targetGroupId != -1) {
         const members = groupMembers(box, targetGroupId);
         before = members.indexOf(target) < members.length / 2;
         target = before ? members[0] : members[members.length - 1];
+        if (drag.type === "tab") drag.targetGroupId = -1;
     }
     // The same spot as last time: leave the boxes alone (see moveToEnd).
     const intent = (before ? "before:" : "after:") + target.id + ":" + drag.targetGroupId;
@@ -704,6 +770,126 @@ function finishDrag() {
     updateTabs();  // redraw from the browser's real state
 }
 
+// ---------- Touch dragging ----------
+// Browsers only start a native drag from touch after a long press; a quick
+// swipe scrolls the page instead. The tab boxes have touch-action: pan-y, so a
+// swipe that is mostly up or down still scrolls, while a swipe that starts
+// sideways is handed to the page and starts dragging straight away. The drag
+// then runs through the same code as a mouse drag (onDragOver, commitDrop),
+// and can go in any direction once started. A long press still works too.
+
+var touch = null;  // the finger currently down on a tab or group header
+
+const TOUCH_SLOP = 8;     // px the finger must move before it counts as a swipe
+const EDGE_SCROLL = 48;   // px from the top/bottom edge where dragging scrolls the page
+
+addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || !e.isPrimary || drag) return;
+    const el = e.target.closest(".tabContainer, .tabGroupHeader");
+    if (!el || !el.draggable) return;
+    // Buttons and checkboxes keep their tap; a title being edited keeps its text.
+    if (e.target.closest("button, input[type=checkbox], input:focus")) return;
+    touch = { id: e.pointerId, el, x: e.clientX, y: e.clientY, started: false };
+});
+
+addEventListener("pointermove", (e) => {
+    if (!touch || e.pointerId !== touch.id) return;
+    if (!touch.started) {
+        const dx = Math.abs(e.clientX - touch.x), dy = Math.abs(e.clientY - touch.y);
+        if (Math.max(dx, dy) < TOUCH_SLOP) return;
+        // Mostly vertical: the browser is scrolling, leave it alone.
+        if (dy >= dx) { touch = null; return; }
+        startTouchDrag(e);
+    }
+    touch.lastX = e.clientX;
+    touch.lastY = e.clientY;
+    moveTouchDrag();
+});
+
+addEventListener("pointerup", (e) => {
+    if (!touch || e.pointerId !== touch.id) return;
+    const t = touch;
+    if (!t.started) { touch = null; return; }
+    endTouchDrag();
+    // The finger lifted over a tab: don't let that count as a tap on it.
+    addEventListener("click", swallowClick, true);
+    setTimeout(() => removeEventListener("click", swallowClick, true), 0);
+    if (!drag) return;
+    drag.dropped = true;
+    commitDrop(drag)
+        .catch((error) => console.error(error))
+        .finally(finishDrag);
+});
+
+addEventListener("pointercancel", (e) => {
+    if (!touch || e.pointerId !== touch.id) return;
+    const started = touch.started;
+    endTouchDrag();
+    if (started && drag) finishDrag();
+});
+
+function swallowClick(e) {
+    e.stopPropagation();
+    e.preventDefault();
+}
+
+function startTouchDrag(e) {
+    const el = touch.el;
+    touch.started = true;
+    hideContextMenu();
+    const tabCount = beginDrag(el);
+    const rect = el.getBoundingClientRect();
+    touch.offsetX = touch.x - rect.left;
+    touch.offsetY = touch.y - rect.top;
+    touch.image = makeDragImage(el, el.classList.contains("tabContainer") ? tabCount : 1);
+    touch.image.classList.add("touchDragImage");
+    touch.image.style.width = rect.width + "px";
+    touch.image.style.height = rect.height + "px";
+    touch.image.style.boxSizing = "border-box";
+    document.body.appendChild(touch.image);
+    drag.unit.forEach((u) => u.style.opacity = "0.25");
+    // Keep getting this finger's moves even when it leaves the tab.
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* already released */ }
+}
+
+// Follow the finger: move the floating copy, rearrange the boxes under it,
+// and scroll when the finger is near the top or bottom of the window.
+function moveTouchDrag() {
+    if (!touch || !touch.started || !drag) return;
+    const x = touch.lastX, y = touch.lastY;
+    touch.image.style.transform = `translate(${x - touch.offsetX}px, ${y - touch.offsetY}px)`;
+    const target = document.elementFromPoint(x, y);
+    if (target) {
+        onDragOver({
+            target,
+            clientX: x,
+            clientY: y,
+            preventDefault() {},
+            dataTransfer: { dropEffect: "move" },
+        });
+    }
+    let speed = 0;
+    if (y < EDGE_SCROLL) speed = -(EDGE_SCROLL - y) / 3;
+    else if (y > innerHeight - EDGE_SCROLL) speed = (y - (innerHeight - EDGE_SCROLL)) / 3;
+    touch.scrollSpeed = speed;
+    if (speed && !touch.scrollFrame) touch.scrollFrame = requestAnimationFrame(edgeScroll);
+}
+
+function edgeScroll() {
+    if (!touch) return;
+    touch.scrollFrame = 0;
+    if (!touch.scrollSpeed) return;
+    scrollBy(0, touch.scrollSpeed);
+    moveTouchDrag();  // the page moved under the finger
+}
+
+function endTouchDrag() {
+    if (touch && touch.image) touch.image.remove();
+    if (touch && touch.scrollFrame) cancelAnimationFrame(touch.scrollFrame);
+    if (drag) drag.unit.forEach((u) => u.style.opacity = "");
+    touch = null;
+}
+
 async function commitDrop(d) {
     const windowId = parseInt(d.targetBox.dataset.windowId, 10);
     const tabEls = [...d.targetBox.querySelectorAll(".tabContainer")];
@@ -713,28 +899,45 @@ async function commitDrop(d) {
         await moveGroup(d.groupId, windowId, finalIndex);
         return;
     }
-    // The page's boxes now show the final order. Dragged tabs usually sit side
-    // by side, but a mix of pinned and unpinned ones can end up in two runs,
-    // one in the pinned section and one after it. Each run is placed next to
-    // its nearest neighbours that aren't being moved, the first tab of the run
-    // there and each following one right after the one before it.
+    // The page's boxes now show the final order. Go through the moved tabs left
+    // to right, putting each right after the tab in front of it on the page
+    // (already in place by then), or in front of the next tab that isn't
+    // moving. A whole group that came along is moved in one go, as a group.
     const all = [...d.targetBox.querySelectorAll(".tabContainer")];
     const moving = new Set(d.unit);
-    const runs = [];
-    let run = null;
-    for (const el of all) {
-        if (!moving.has(el)) { run = null; continue; }
-        if (!run) { run = []; runs.push(run); }
-        run.push(el);
-    }
     // Mark them with their new group so later tabs anchor to earlier ones correctly.
     d.unit.forEach((u) => u.dataset.groupId = groupFor(u, d.targetGroupId));
-    for (const r of runs) {
-        const before = [...all.slice(0, all.indexOf(r[0]))].reverse().find((el) => !moving.has(el));
-        const after = all.slice(all.indexOf(r[r.length - 1]) + 1).find((el) => !moving.has(el));
-        for (let k = 0; k < r.length; k++) {
-            await placeTab(parseInt(r[k].id, 10), windowId, groupFor(r[k], d.targetGroupId), k === 0 ? before : r[k - 1], after);
+    const movedGroups = new Set();
+    for (let i = 0; i < all.length; i++) {
+        const el = all[i];
+        if (!moving.has(el)) continue;
+        const prev = all[i - 1];
+        if (d.keptTabs.has(el)) {
+            const groupId = parseInt(el.dataset.groupId, 10);
+            if (movedGroups.has(groupId)) continue;
+            movedGroups.add(groupId);
+            await moveGroupAfter(groupId, windowId, prev);
+            continue;
         }
+        const next = all.slice(i + 1).find((t) => !moving.has(t));
+        await placeTab(parseInt(el.id, 10), windowId, groupFor(el, d.targetGroupId), prev, next);
+    }
+}
+
+// Move a whole group so it starts right after the tab prevEl, or at the start
+// of the window when there is none.
+async function moveGroupAfter(groupId, windowId, prevEl) {
+    const wanted = async () => prevEl ? (await browser.tabs.get(parseInt(prevEl.id, 10))).index + 1 : 0;
+    let target = await wanted();
+    const group = await browser.tabGroups.get(groupId);
+    if (group.windowId === windowId && target === await firstTabIndex(groupId)) return;
+    await browser.tabGroups.move(groupId, { windowId, index: target });
+    // Browsers differ on how the index counts when moving a group to the right,
+    // so check where it landed and correct once if needed.
+    const first = await firstTabIndex(groupId);
+    const want = await wanted();
+    if (first !== want) {
+        await browser.tabGroups.move(groupId, { index: target + (want - first) });
     }
 }
 

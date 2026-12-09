@@ -38,7 +38,7 @@
         }
 
         .menuButton:hover {
-            background-color: #e8f0fe;
+            background-color: #e8e8e8;
         }
 
         #closePageButton {
@@ -90,26 +90,27 @@
         }
 
         .tabGroupHeader {
-            margin-left: 9px;
-            padding-right: 1px;
-            border-left: none;
+            border-inline-color: transparent;
             height: stretch;
-            border-right: none;
             width: fit-content;
             margin-right: 0;
             border-radius: 6px 0 0 6px;
         }
 
+        /* Every box in a group takes exactly the room a loose tab does, so its
+           rows line up with loose tabs' columns and never fit an extra box. The
+           side borders stay (made invisible, the group colour shows through) since
+           browsers round border widths differently from other lengths when the
+           display is scaled; the 8px gap becomes padding the colour fills. */
         .inTabGroup {
-            border-inline: none;
+            border-inline-color: transparent;
             border-radius: 0;
             margin-left: 0;
-            padding-left: 17px;
+            padding-left: 16px;
         }
         
         .tabGroupHeader > div {
             padding: 8px;
-            padding-right: 7.5px;
             width: 128px;
             height: 96px;
             border-radius: 6px;
@@ -121,7 +122,7 @@
 
         .lastInGroup {
             border-radius: 0 6px 6px 0;
-            border-right: 1px solid black;
+            border-right-color: black;
         }
 
         .tabHeader {
@@ -181,7 +182,8 @@
         .pinButton {
             flex-shrink: 0;
             padding: 0;
-            margin-right: 4px;
+            /* The icon has blank space around its glyph, so pull it closer. */
+            margin: 0 3px 0 -5px;
             border: none;
             background: transparent url("assets/pin.svg") center / 16px 16px no-repeat;
             width: 16px;
@@ -241,6 +243,24 @@
             cursor: grab;
         }
 
+        /* On touchscreens a vertical swipe over a tab still scrolls the page, but
+           a sideways swipe is left to the page so it can start dragging the tab
+           at once (see "Touch dragging" in viewer.js). */
+        .tabContainer, .tabGroupHeader {
+            touch-action: pan-y;
+        }
+
+        /* The copy of the tab that follows the finger during a touch drag. */
+        .touchDragImage {
+            position: fixed;
+            z-index: 1000;
+            pointer-events: none;
+            margin: 0;
+            left: 0;
+            top: 0;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
         /* Checkbox, name field and close button share one row at the top of the header. */
         .groupTitle {
             display: flex;
@@ -288,8 +308,15 @@
             height: 16px;
             flex-shrink: 0;
             margin-left: 4px;
+            border-radius: 4px;
             display: none;
             cursor: pointer;
+        }
+
+        /* Light grey behind the x on hover, like the menu bar's close button.
+           A shade lighter than loose tabs so it shows on them and on groups. */
+        .closeTabButton:hover, .closeGroupButton:hover {
+            background-color: #e8e8e8;
         }
 
         /* Line up with the name field, which is a little taller than the icon. */
