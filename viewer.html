@@ -148,8 +148,8 @@
             display: inline-block;
         }
 
-        .tabContainer:hover .favicon,
-        .tabContainer.selected .favicon {
+        .tabContainer:hover .selectCheckbox + .favicon,
+        .tabContainer.selected .selectCheckbox + .favicon {
             display: none;
         }
 
@@ -182,8 +182,8 @@
         .pinButton {
             flex-shrink: 0;
             padding: 0;
-            /* The icon has blank space around its glyph, so pull it closer. */
-            margin: 0 3px 0 -5px;
+            /* Where the close button sits on other tabs, always shown. */
+            margin-left: 4px;
             border: none;
             background: transparent url("assets/pin.svg") center / 16px 16px no-repeat;
             width: 16px;
@@ -221,6 +221,47 @@
 
         .contextMenuItem:hover {
             background-color: #e8f0fe;
+        }
+
+        /* A split view pair: one normal-size box cut in half down the middle.
+           Each half of the header has its own favicon, title and close button. */
+        .splitHeader > .splitHalf {
+            display: flex;
+            flex: 1 1 0;
+            min-width: 0;
+            overflow: clip;
+        }
+
+        .splitHeader > .splitHalf + .splitHalf {
+            border-left: 1px solid rgba(0, 0, 0, 0.35);
+            padding-left: 3px;
+            margin-left: 2px;
+        }
+
+        .splitHeader .favicon,
+        .splitHeader .selectCheckbox {
+            margin-right: 3px;
+        }
+
+        .splitHeader .closeTabButton {
+            margin-left: 1px;
+        }
+
+        .splitPreviews {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .splitPreviewHalf {
+            display: block;
+            line-height: 0;
+        }
+
+        /* Each half shows the left part of its tab's preview. */
+        .splitPreviewHalf > img {
+            object-fit: cover;
+            object-position: left top;
+            border-radius: 4px;
         }
 
         .favicon {

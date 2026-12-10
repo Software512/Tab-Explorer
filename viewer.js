@@ -81,13 +81,18 @@ async function updateTabs() {
         for (let i = 0; i < windowTabs.length; i++) {
             const tab = windowTabs[i];
             const prev = windowTabs[i - 1];
-            const next = windowTabs[i + 1];
+            // The two tabs of a split view sit side by side and share one box.
+            const partner = splitPartner(tab, windowTabs[i + 1]);
+            const next = windowTabs[i + (partner ? 2 : 1)];
             const group = tab.groupId != -1 ? groupsById.get(tab.groupId) : null;
             if (group && (!prev || prev.groupId != tab.groupId)) {
                 windowBox.appendChild(createGroupHeader(group));
             }
             const isLastInGroup = !next || next.groupId != tab.groupId;
-            windowBox.appendChild(createTabContainer(tab, group, isLastInGroup, previews));
+            windowBox.appendChild(partner
+                ? createSplitContainer(tab, partner, group, isLastInGroup, previews)
+                : createTabContainer(tab, group, isLastInGroup, previews));
+            if (partner) i++;
         }
         section.appendChild(windowBox);
         if (windowId === thisWindowId) sections.unshift(section);
@@ -137,6 +142,7 @@ function createGroupHeader(group) {
 function createTabContainer(tab, group, isLastInGroup, previews) {
     const tabContainer = document.createElement("DIV");
     tabContainer.id = tab.id;
+    tabContainer.dataset.tabIds = tab.id;
     tabContainer.classList.add("tabContainer");
     tabContainer.dataset.groupId = tab.groupId;
     tabContainer.draggable = true;
@@ -159,28 +165,11 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     checkbox.title = "Select (Shift-click to select a range)";
     tabHeader.appendChild(checkbox);
     if (checkbox.checked) tabContainer.classList.add("selected");
-    const favicon = document.createElement("IMG");
-    // Another extension's page or icon can't be loaded from here (the browser
-    // blocks it and logs an error), so those get the puzzle piece instead. So do
-    // extension pages with no favicon, this one included.
-    const isExtension = (url) => /^(chrome|moz)-extension:\/\//.test(url || "");
-    const isOtherExtension = (url) => isExtension(url) && !url.startsWith(location.origin + "/");
-    if (tab.favIconUrl && !isOtherExtension(tab.favIconUrl) && !isOtherExtension(tab.url)) favicon.src = tab.favIconUrl;
-    else if (isExtension(tab.url) || isOtherExtension(tab.favIconUrl)) favicon.src = "assets/puzzle.svg";
-    favicon.className = "favicon";
-    tabHeader.appendChild(favicon);
+    tabHeader.appendChild(createFavicon(tab));
     const tabTitle = document.createElement("SPAN");
     tabTitle.textContent = tab.title;
     tabTitle.title = tab.title;  // full name on hover, as it may be cut off
     tabTitle.className = "tabTitle";
-    if (tab.pinned) {
-        // Before the title, so it doesn't sit under the close button.
-        const pinButton = document.createElement("BUTTON");
-        pinButton.className = "pinButton";
-        pinButton.setAttribute("aria-label", "Unpin");  // icon comes from CSS
-        pinButton.title = "Pinned. Click to unpin";
-        tabHeader.appendChild(pinButton);
-    }
     tabHeader.appendChild(tabTitle);
     tabContainer.appendChild(tabHeader);
 
@@ -194,11 +183,139 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     tabPreviewContainer.appendChild(tabPreview);
     tabContainer.appendChild(tabPreviewContainer);
 
-    const closeButton = document.createElement("BUTTON");
-    closeButton.className = "closeTabButton";
-    closeButton.setAttribute("aria-label", "Close");  // icon comes from CSS
-    tabHeader.appendChild(closeButton);  // in line with the title
+    // Pinned tabs show the pin where the close button would be, all the time,
+    // and have no close button (Close stays in the right-click menu).
+    if (tab.pinned) {
+        tabHeader.appendChild(createPinButton("Pinned. Click to unpin"));
+    } else {
+        const closeButton = document.createElement("BUTTON");
+        closeButton.className = "closeTabButton";
+        closeButton.setAttribute("aria-label", "Close");  // icon comes from CSS
+        tabHeader.appendChild(closeButton);  // in line with the title
+    }
     return tabContainer;
+}
+
+function createPinButton(title) {
+    const pinButton = document.createElement("BUTTON");
+    pinButton.className = "pinButton";
+    pinButton.setAttribute("aria-label", "Unpin");  // icon comes from CSS
+    pinButton.title = title;
+    return pinButton;
+}
+
+
+function createFavicon(tab) {
+    const favicon = document.createElement("IMG");
+    // Another extension's page or icon can't be loaded from here (the browser
+    // blocks it and logs an error), so those get the puzzle piece instead. So do
+    // extension pages with no favicon, this one included.
+    const isExtension = (url) => /^(chrome|moz)-extension:\/\//.test(url || "");
+    const isOtherExtension = (url) => isExtension(url) && !url.startsWith(location.origin + "/");
+    if (tab.favIconUrl && !isOtherExtension(tab.favIconUrl) && !isOtherExtension(tab.url)) favicon.src = tab.favIconUrl;
+    else if (isExtension(tab.url) || isOtherExtension(tab.favIconUrl)) favicon.src = "assets/puzzle.svg";
+    favicon.className = "favicon";
+    return favicon;
+}
+
+
+// ---------- Split view ----------
+// Browsers with split view (Chromium 145+, readable by extensions from 155) give
+// both tabs of a split the same tabs.Tab.splitViewId; other tabs have -1, and
+// older browsers leave it out, so there every tab simply gets its own box.
+// A split pair is shown as one normal-width box cut in half: each half has its
+// own favicon, title (full name on hover), close button and half of a preview.
+// The box drags, ticks, pins, groups and closes as one unit.
+
+function splitPartner(tab, next) {
+    const id = tab.splitViewId;
+    if (!Number.isInteger(id) || id === -1 || !next) return null;
+    return next.splitViewId === id ? next : null;
+}
+
+// The tab ids a box shows, left to right: one, or two for a split view.
+function tabIdsOf(el) {
+    return el.dataset.tabIds.split(" ").map(Number);
+}
+
+// The box showing a tab, whether it has the box to itself or shares a split.
+function containerFor(tabId) {
+    return tabId === null ? null : document.querySelector(`.tabContainer[data-tab-ids~="${tabId}"]`);
+}
+
+function createSplitContainer(left, right, group, isLastInGroup, previews) {
+    const tabContainer = document.createElement("DIV");
+    tabContainer.id = left.id;
+    tabContainer.dataset.tabIds = left.id + " " + right.id;
+    tabContainer.dataset.splitViewId = left.splitViewId;
+    tabContainer.classList.add("tabContainer", "splitView");
+    tabContainer.dataset.groupId = left.groupId;
+    tabContainer.draggable = true;
+    if (left.pinned) tabContainer.classList.add("pinned");
+    if (group) {
+        tabContainer.style.backgroundColor = group.color;
+        tabContainer.classList.add("inTabGroup");
+        if (isLastInGroup) tabContainer.classList.add("lastInGroup");
+    } else {
+        tabContainer.style.backgroundColor = "lightgrey";
+    }
+
+    const tabHeader = document.createElement("DIV");
+    tabHeader.className = "tabHeader splitHeader";
+    const previewRow = document.createElement("DIV");
+    previewRow.className = "tabPreviewContainer splitPreviews";
+    [left, right].forEach((tab, side) => {
+        const half = document.createElement("DIV");
+        half.className = "splitHalf";
+        half.dataset.tabId = tab.id;
+        half.title = tab.title;  // titles are short here, so the full name is on hover
+        if (side === 0) {
+            // One checkbox ticks the pair; it takes the left favicon's place.
+            const checkbox = document.createElement("INPUT");
+            checkbox.type = "checkbox";
+            checkbox.className = "selectCheckbox";
+            checkbox.checked = selectedTabs.has(left.id) && selectedTabs.has(right.id);
+            checkbox.title = "Select both tabs (Shift-click to select a range)";
+            half.appendChild(checkbox);
+            if (checkbox.checked) tabContainer.classList.add("selected");
+        }
+        half.appendChild(createFavicon(tab));
+        const tabTitle = document.createElement("SPAN");
+        tabTitle.textContent = tab.title;
+        tabTitle.className = "tabTitle";
+        half.appendChild(tabTitle);
+        // A pinned pair has one pin at the far right instead of close buttons.
+        if (!left.pinned) {
+            const closeButton = document.createElement("BUTTON");
+            closeButton.className = "closeTabButton";
+            closeButton.setAttribute("aria-label", "Close");
+            closeButton.title = "Close this side";
+            half.appendChild(closeButton);
+        }
+        tabHeader.appendChild(half);
+
+        const previewHalf = document.createElement("SPAN");
+        previewHalf.className = "splitPreviewHalf";
+        previewHalf.dataset.tabId = tab.id;
+        previewHalf.title = tab.title;
+        previewHalf.appendChild(createPreviewImage(previews[tab.id], SPLIT_PREVIEW_WIDTH));
+        previewRow.appendChild(previewHalf);
+    });
+    if (left.pinned) tabHeader.appendChild(createPinButton("Pinned. Click to unpin both tabs"));
+    tabContainer.appendChild(tabHeader);
+    tabContainer.appendChild(previewRow);
+    return tabContainer;
+}
+
+// Two half previews and a 2px gap fill the 128px a single preview takes.
+const SPLIT_PREVIEW_WIDTH = 63;
+
+function createPreviewImage(src, width = 128) {
+    const img = document.createElement("IMG");
+    img.width = width;
+    img.height = 72;
+    if (src) img.src = src;
+    return img;
 }
 
 
@@ -212,7 +329,7 @@ browser.tabs.onDetached.addListener(scheduleRender);
 browser.tabs.onReplaced.addListener(scheduleRender);
 browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
     // Ignore the frequent loading/status noise; only redraw for things we show.
-    if ("groupId" in changeInfo || "title" in changeInfo || "favIconUrl" in changeInfo || "pinned" in changeInfo) {
+    if ("groupId" in changeInfo || "title" in changeInfo || "favIconUrl" in changeInfo || "pinned" in changeInfo || "splitViewId" in changeInfo) {
         scheduleRender();
     }
 });
@@ -255,12 +372,14 @@ browser.tabGroups.onMoved.addListener(scheduleRender);
 
 browser.runtime.onMessage.addListener(async (message) => {
     if (message.previewUpdated) {
-        const tabPreview = document.createElement("IMG");
-        tabPreview.width = 128;
-        tabPreview.height = 72;
-        tabPreview.src = (await browser.storage.session.get(message.previewUpdated.toString()))[message.previewUpdated];
-        const container = document.getElementById(message.previewUpdated);
-        if (container) container.getElementsByClassName("tabPreviewContainer")[0].replaceChildren(tabPreview);
+        const tabId = message.previewUpdated;
+        const src = (await browser.storage.session.get(tabId.toString()))[tabId];
+        const container = containerFor(tabId);
+        if (!container) return;
+        // In a split view box, only that tab's half of the preview changes.
+        const half = container.querySelector(`.splitPreviewHalf[data-tab-id="${tabId}"]`);
+        if (half) half.replaceChildren(createPreviewImage(src, SPLIT_PREVIEW_WIDTH));
+        else container.getElementsByClassName("tabPreviewContainer")[0].replaceChildren(createPreviewImage(src));
     }
 });
 
@@ -277,9 +396,10 @@ addEventListener("toggle", (e) => {
 // ---------- Selecting tabs ----------
 
 function setSelected(tabContainer, selected) {
-    const tabId = parseInt(tabContainer.id, 10);
-    if (selected) selectedTabs.add(tabId);
-    else selectedTabs.delete(tabId);
+    for (const tabId of tabIdsOf(tabContainer)) {
+        if (selected) selectedTabs.add(tabId);
+        else selectedTabs.delete(tabId);
+    }
     tabContainer.classList.toggle("selected", selected);
     tabContainer.querySelector(".selectCheckbox").checked = selected;
 }
@@ -289,7 +409,7 @@ function setSelected(tabContainer, selected) {
 function onCheckboxClick(e, tabContainer) {
     const checked = e.target.checked;
     const tabId = parseInt(tabContainer.id, 10);
-    const anchor = lastCheckedTabId !== null ? document.getElementById(lastCheckedTabId) : null;
+    const anchor = containerFor(lastCheckedTabId);
     if (e.shiftKey && anchor && anchor !== tabContainer) {
         const all = [...document.querySelectorAll(".tabContainer")];
         const [from, to] = [all.indexOf(anchor), all.indexOf(tabContainer)].sort((a, b) => a - b);
@@ -345,14 +465,21 @@ function hideContextMenu() {
 
 addEventListener("contextmenu", (e) => {
     const tabContainer = e.target.closest(".tabContainer");
+    // A touch long press already opened the menu (see "Touch dragging").
+    if (tabContainer && performance.now() - longPressMenuAt < 2000) { e.preventDefault(); return; }
     hideContextMenu();
     if (!tabContainer) return;  // keep the browser's own menu elsewhere
     e.preventDefault();
+    openContextMenu(tabContainer, e.clientX, e.clientY);
+});
+
+function openContextMenu(tabContainer, clientX, clientY) {
+    hideContextMenu();
 
     const targets = tabContainer.classList.contains("selected")
         ? [...document.querySelectorAll(".tabContainer.selected")]
         : [tabContainer];
-    const tabIds = targets.map((t) => parseInt(t.id, 10));
+    const tabIds = targets.flatMap(tabIdsOf);  // both tabs of a split view
     const allPinned = targets.every((t) => t.classList.contains("pinned"));
     const plural = tabIds.length > 1 ? "tabs" : "tab";
 
@@ -370,20 +497,32 @@ addEventListener("contextmenu", (e) => {
     };
     addItem((allPinned ? "Unpin " : "Pin ") + plural, async () => {
         // Unpin from the last one back so the tabs keep their order.
-        const ordered = allPinned ? [...tabIds].reverse() : tabIds;
-        for (const id of ordered) await browser.tabs.update(id, { pinned: !allPinned });
+        const ordered = allPinned ? [...targets].reverse() : targets;
+        for (const t of ordered) await setPinned(tabIdsOf(t), !allPinned);
     });
-    addItem("Close " + plural, () => browser.tabs.remove(tabIds));
+    // The two halves of a split view close separately: right-clicking one
+    // (when it isn't ticked) closes only that side.
+    const half = tabContainer.classList.contains("splitView") && !tabContainer.classList.contains("selected")
+        ? document.elementFromPoint(clientX, clientY)?.closest(".splitHalf, .splitPreviewHalf") : null;
+    const closeIds = half && tabContainer.contains(half) ? [parseInt(half.dataset.tabId, 10)] : tabIds;
+    addItem("Close " + (closeIds.length > 1 ? "tabs" : "tab"), () => browser.tabs.remove(closeIds));
+    // Split view boxes among the targets can be separated into their two tabs.
+    const splitIds = [...new Set(targets.filter((t) => t.dataset.splitViewId).map((t) => parseInt(t.dataset.splitViewId, 10)))];
+    if (splitIds.length && typeof browser.tabs.unsplit === "function") {
+        addItem(splitIds.length > 1 ? "Separate split views" : "Separate split view", async () => {
+            for (const id of splitIds) await browser.tabs.unsplit(id);
+        });
+    }
     document.body.appendChild(menu);
 
     // Open at the pointer, but keep it inside the window.
-    const x = Math.min(e.clientX, innerWidth - menu.offsetWidth - 4);
-    const y = Math.min(e.clientY, innerHeight - menu.offsetHeight - 4);
+    const x = Math.min(clientX, innerWidth - menu.offsetWidth - 4);
+    const y = Math.min(clientY, innerHeight - menu.offsetHeight - 4);
     menu.style.left = Math.max(0, x) + "px";
     menu.style.top = Math.max(0, y) + "px";
-});
+}
 
-addEventListener("mousedown", (e) => {
+addEventListener("pointerdown", (e) => {
     if (!e.target.closest("#contextMenu")) hideContextMenu();
 });
 addEventListener("keydown", (e) => {
@@ -425,17 +564,67 @@ addEventListener("click", async (e) => {
         if (e.target.classList.contains("selectCheckbox")) {
             onCheckboxClick(e, targetContainer);
         } else if (e.target.classList.contains("pinButton")) {
-            browser.tabs.update(parseInt(targetContainer.id, 10), { pinned: false });
+            // Unpin from the last one back so a split pair keeps its order.
+            await setPinned(tabIdsOf(targetContainer), false);
         } else if (e.target.classList.contains("closeTabButton")) {
-            browser.tabs.remove(parseInt(targetContainer.id, 10));
+            // In a split view box, each half's x closes only that side.
+            browser.tabs.remove(clickedTabId(e, targetContainer));
         } else {
-            browser.tabs.update(parseInt(targetContainer.id, 10), { active: true });
+            browser.tabs.update(clickedTabId(e, targetContainer), { active: true });
             // A tab in another window: bring that window to the front too.
             const windowId = parseInt(targetContainer.closest(".windowBox").dataset.windowId, 10);
             browser.windows.update(windowId, { focused: true });
         }
     }
 });
+
+// Pin or unpin a tab, or both tabs of a split view. The browser pins one tab at
+// a time, and a split view can't mix pinned and unpinned tabs, so it separates
+// the pair; join the two again afterwards. Pinning goes left to right and
+// unpinning right to left, so the pair ends up side by side in its old order.
+async function setPinned(tabIds, pinned) {
+    const ordered = pinned ? tabIds : [...tabIds].reverse();
+    for (const id of ordered) await browser.tabs.update(id, { pinned });
+    if (tabIds.length > 1) await keepSplitsTogether([tabIds]);
+}
+
+// Join each pair again if it came apart. The browser can separate a pair a
+// moment after the change that caused it, so check once more shortly after.
+async function keepSplitsTogether(splits) {
+    if (!splits.length) return;
+    const check = async () => {
+        for (const ids of splits) await rejoinSplit(ids).catch((error) => console.error(error));
+    };
+    await check();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await check();
+}
+
+// Put tabs that were a split view back into one, unless they still are one.
+// Browsers without tabs.createSplit just leave them separate.
+async function rejoinSplit(tabIds) {
+    if (typeof browser.tabs.createSplit !== "function") return;
+    const tabs = await Promise.all(tabIds.map((id) => browser.tabs.get(id)));
+    const id = tabs[0].splitViewId;
+    if (Number.isInteger(id) && id !== -1 && tabs.every((t) => t.splitViewId === id)) return;
+    // The tabs must be next to each other, in the same window, to be split.
+    if (tabs.some((t) => t.windowId !== tabs[0].windowId)) return;
+    // ...and in the same group (or none).
+    const strays = tabs.filter((t) => t.groupId !== tabs[0].groupId).map((t) => t.id);
+    if (strays.length) await setGroup(strays, tabs[0].groupId);
+    for (let i = 1; i < tabs.length; i++) {
+        const anchor = (await browser.tabs.get(tabIds[i - 1])).index;
+        const here = (await browser.tabs.get(tabIds[i])).index;
+        if (here !== anchor + 1) await browser.tabs.move(tabIds[i], { index: here < anchor ? anchor : anchor + 1 });
+    }
+    await browser.tabs.createSplit(tabIds);
+}
+
+// The tab a click on a box is for: the half clicked in a split view box, else its only tab.
+function clickedTabId(e, tabContainer) {
+    const half = e.target.closest("[data-tab-id]");
+    return half ? parseInt(half.dataset.tabId, 10) : tabIdsOf(tabContainer)[0];
+}
 
 
 // ---------- Renaming groups ----------
@@ -497,6 +686,12 @@ addEventListener("dragstart", (e) => {
     touch = null;
     const el = e.target.closest && e.target.closest(".tabContainer, .tabGroupHeader");
     if (!el) return;
+    hideContextMenu();
+    // From a touch long press, measure movement from where the finger went down.
+    const fromTouch = pressIsHeld();
+    nativeDragStart = fromTouch
+        ? { x: press.x, y: press.y, fromTouch, synced: false, moved: false, stalePoint: lastDragPoint }
+        : { x: e.clientX, y: e.clientY, fromTouch, synced: true, moved: true };
     const tabCount = beginDrag(el);
     e.dataTransfer.effectAllowed = "move";
     // Some browsers only start a drag that carries data. One fixed type: a new
@@ -506,11 +701,14 @@ addEventListener("dragstart", (e) => {
     e.dataTransfer.setData("application/x-tab-explorer", "");
     if (el.classList.contains("tabContainer")) setUngroupedDragImage(e, el, tabCount);
     // Fade the boxes once the browser has taken the drag image. They stay faded
-    // wherever they are moved to, as a preview of where they'll end up.
-    setTimeout(() => {
-        if (drag) drag.unit.forEach((u) => u.style.opacity = "0.25");
-    }, 0);
+    // wherever they are moved to, as a preview of where they'll end up. After a
+    // touch long press, not until the finger moves (it may just be a hold).
+    if (!fromTouch) setTimeout(fadeDragged, 0);
 });
+
+function fadeDragged() {
+    if (drag) drag.unit.forEach((u) => u.style.opacity = "0.25");
+}
 
 // Set up the drag state for grabbing a tab or group header. Used by both mouse
 // (native) and touch drags. Returns how many tabs are being carried.
@@ -682,7 +880,31 @@ function restylePreview() {
 
 addEventListener("dragover", onDragOver);
 
+var lastDragPoint = null;  // where the previous drag was last seen (see onDragOver)
+
 function onDragOver(e) {
+    const stalePoint = nativeDragStart && nativeDragStart.stalePoint;
+    if (nativeDragStart) lastDragPoint = { x: e.clientX, y: e.clientY };
+    // A drag from a touch long press leaves everything where it is until the
+    // finger has really moved, so a still finger doesn't nudge the tab aside.
+    if (nativeDragStart && !nativeDragStart.moved) {
+        e.preventDefault();
+        const dist = Math.hypot(e.clientX - nativeDragStart.x, e.clientY - nativeDragStart.y);
+        // On a real touchscreen Chrome's first drag events can carry an old
+        // position (where the last drag ended), not the finger's. Acting on one
+        // moved the tab away and back, landing it one place off. Ignore events
+        // until one arrives near where the finger went down.
+        const stale = stalePoint && e.clientX === stalePoint.x && e.clientY === stalePoint.y &&
+            Math.hypot(stalePoint.x - nativeDragStart.x, stalePoint.y - nativeDragStart.y) >= HOLD_SLOP;
+        if (stale) return;
+        if (!nativeDragStart.synced) {
+            if (dist < HOLD_SLOP * 3) nativeDragStart.synced = true;
+            return;
+        }
+        if (dist < HOLD_SLOP) return;
+        nativeDragStart.moved = true;
+        fadeDragged();
+    }
     handleDragOver(e);
     if (!drag) return;
     if (drag.needsEnforce) {
@@ -796,6 +1018,7 @@ function nearestOnRow(e, box) {
 addEventListener("drop", (e) => {
     if (!drag) return;
     e.preventDefault();
+    if (endedAsLongPress()) return;  // dragend opens the menu
     drag.dropped = true;
     commitDrop(drag)
         .catch((error) => console.error(error))
@@ -805,10 +1028,16 @@ addEventListener("drop", (e) => {
 addEventListener("dragend", () => {
     if (!drag) return;
     drag.unit.forEach((u) => u.style.opacity = "");
+    if (endedAsLongPress()) {
+        finishDrag();
+        openLongPressMenu();
+        return;
+    }
     if (!drag.dropped) finishDrag();  // drag was cancelled
 });
 
 function finishDrag() {
+    nativeDragStart = null;
     drag = null;
     dragging = false;
     renderPending = false;
@@ -824,6 +1053,57 @@ function finishDrag() {
 // and can go in any direction once started. A long press still works too.
 
 var touch = null;  // the finger currently down on a tab or group header
+
+// Holding a finger on a tab and letting go without really moving opens the
+// right-click menu. The browser turns a long press into a drag of its own, so
+// that case is handled when its drag ends (see the "drop" and "dragend"
+// handlers); if the drag never started, when the finger lifts.
+const LONG_PRESS_MS = 400;
+const HOLD_SLOP = 24;      // px a held finger may wander and still count as not moving
+var press = null;          // { x, y, time, tabContainer, up } for the last touch on a tab
+var longPressMenuAt = -Infinity;  // when a long press last opened the menu
+var nativeDragStart = null;       // { x, y, fromTouch, moved } for a browser drag in progress
+
+addEventListener("pointerdown", (e) => {
+    press = null;
+    if (e.pointerType !== "touch" || !e.isPrimary || drag) return;
+    const tabContainer = e.target.closest(".tabContainer");
+    if (!tabContainer || e.target.closest("button, input")) return;
+    press = { x: e.clientX, y: e.clientY, time: performance.now(), tabContainer, up: false, wandered: false };
+});
+addEventListener("pointermove", (e) => {
+    if (press && !press.up && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= HOLD_SLOP) press.wandered = true;
+});
+addEventListener("pointerup", (e) => {
+    if (!press || press.up) return;
+    press.up = true;
+    // Held long enough without wandering, and the browser didn't start a drag.
+    if (!press.wandered && !drag && !(touch && touch.started) &&
+        performance.now() - press.time >= LONG_PRESS_MS &&
+        Math.hypot(e.clientX - press.x, e.clientY - press.y) < HOLD_SLOP) {
+        openLongPressMenu();
+    }
+});
+
+// The finger is still down on the tab it pressed (the browser's drag fires
+// pointercancel, not pointerup, so `up` stays false through it).
+function pressIsHeld() {
+    return press && !press.up && performance.now() - press.time < 10000;
+}
+
+function openLongPressMenu() {
+    const p = press;
+    press = null;
+    if (!p || !p.tabContainer.isConnected) return;
+    openContextMenu(p.tabContainer, p.x, p.y);
+    longPressMenuAt = performance.now();
+}
+
+// A browser drag that began from a long press and ended without the finger
+// really moving: open the menu instead of moving anything.
+function endedAsLongPress() {
+    return nativeDragStart && nativeDragStart.fromTouch && !nativeDragStart.moved;
+}
 
 const TOUCH_SLOP = 8;     // px the finger must move before it counts as a swipe
 const EDGE_SCROLL = 48;   // px from the top/bottom edge where dragging scrolls the page
@@ -935,12 +1215,26 @@ function endTouchDrag() {
     touch = null;
 }
 
+// Move the browser's tabs to match the page. Edge separates a split view on
+// some moves (into or out of a group, to another window) and not others, so
+// after every drop each dragged split pair (on its own or inside a group) is
+// checked and joined again if it came apart.
 async function commitDrop(d) {
+    const splits = d.unit.filter((el) => el.classList.contains("splitView")).map(tabIdsOf);
+    try {
+        await moveDroppedTabs(d);
+    } finally {
+        await keepSplitsTogether(splits);
+    }
+}
+
+async function moveDroppedTabs(d) {
     const windowId = parseInt(d.targetBox.dataset.windowId, 10);
     const tabEls = [...d.targetBox.querySelectorAll(".tabContainer")];
     if (d.type === "group") {
-        // Number of the window's tabs in front of the group = where it goes.
-        const finalIndex = tabEls.indexOf(d.unit[1]);
+        // Number of the window's tabs in front of the group = where it goes. A
+        // split view box holds two tabs.
+        const finalIndex = tabEls.slice(0, tabEls.indexOf(d.unit[1])).reduce((n, el) => n + tabIdsOf(el).length, 0);
         await moveGroup(d.groupId, windowId, finalIndex);
         return;
     }
@@ -965,14 +1259,14 @@ async function commitDrop(d) {
             continue;
         }
         const next = all.slice(i + 1).find((t) => !moving.has(t));
-        await placeTab(parseInt(el.id, 10), windowId, groupFor(el, d.targetGroupId), prev, next);
+        await placeTab(tabIdsOf(el), windowId, groupFor(el, d.targetGroupId), prev, next);
     }
 }
 
 // Move a whole group so it starts right after the tab prevEl, or at the start
 // of the window when there is none.
 async function moveGroupAfter(groupId, windowId, prevEl) {
-    const wanted = async () => prevEl ? (await browser.tabs.get(parseInt(prevEl.id, 10))).index + 1 : 0;
+    const wanted = async () => prevEl ? (await browser.tabs.get(lastTabId(prevEl))).index + 1 : 0;
     let target = await wanted();
     const group = await browser.tabGroups.get(groupId);
     if (group.windowId === windowId && target === await firstTabIndex(groupId)) return;
@@ -1003,14 +1297,22 @@ async function firstTabIndex(groupId) {
     return Math.min(...groupTabs.map((t) => t.index));
 }
 
-async function setGroup(tabId, groupId) {
-    if (groupId == -1) await browser.tabs.ungroup(tabId);
-    else await browser.tabs.group({ groupId, tabIds: [tabId] });
+async function setGroup(tabIds, groupId) {
+    tabIds = [].concat(tabIds);
+    if (groupId == -1) await browser.tabs.ungroup(tabIds);
+    else await browser.tabs.group({ groupId, tabIds });
 }
 
-// Move a tab next to its new neighbours, into the right window, and into (or
-// out of) a group.
-async function placeTab(tabId, windowId, groupId, prevEl, nextEl) {
+// A box's first and last tab: the same tab, unless it's a split view.
+const firstTabId = (el) => tabIdsOf(el)[0];
+const lastTabId = (el) => tabIdsOf(el).at(-1);
+
+// Move a tab (or both tabs of a split view, kept together and in order) next
+// to its new neighbours, into the right window, and into (or out of) a group.
+async function placeTab(tabIds, windowId, groupId, prevEl, nextEl) {
+    const tabId = tabIds[0];
+    const count = tabIds.length;
+    const moveIds = count > 1 ? tabIds : tabId;
     let tab = await browser.tabs.get(tabId);
     if (tab.windowId !== windowId) {
         // Into another window first; the exact spot is fixed up below. A tab
@@ -1018,18 +1320,18 @@ async function placeTab(tabId, windowId, groupId, prevEl, nextEl) {
         // group, put it just in front of that group and join it after.
         let index = -1;
         if (groupId != -1) index = await firstTabIndex(groupId);
-        else if (nextEl) index = (await browser.tabs.get(parseInt(nextEl.id, 10))).index;
-        else if (prevEl) index = (await browser.tabs.get(parseInt(prevEl.id, 10))).index + 1;
+        else if (nextEl) index = (await browser.tabs.get(firstTabId(nextEl))).index;
+        else if (prevEl) index = (await browser.tabs.get(lastTabId(prevEl))).index + 1;
         const wasPinned = tab.pinned;
-        await browser.tabs.move(tabId, { windowId, index });
+        await browser.tabs.move(moveIds, { windowId, index });
         tab = await browser.tabs.get(tabId);
         // The browser unpins a tab that moves to another window; pin it again.
         if (wasPinned && !tab.pinned) {
-            await browser.tabs.update(tabId, { pinned: true });
+            await setPinned(tabIds, true);
             tab = await browser.tabs.get(tabId);
         }
     }
-    if (tab.groupId != groupId) await setGroup(tabId, groupId);
+    if (tab.groupId != groupId) await setGroup(tabIds, groupId);
 
     // Anchor to a neighbour in the target group when there is one, so the tab
     // doesn't land on the group's edge and fall out of it.
@@ -1040,19 +1342,38 @@ async function placeTab(tabId, windowId, groupId, prevEl, nextEl) {
     tab = await browser.tabs.get(tabId);
     let index;
     if (useNext) {
-        const n = (await browser.tabs.get(parseInt(nextEl.id, 10))).index;
-        index = tab.index < n ? n - 1 : n;
+        const n = (await browser.tabs.get(firstTabId(nextEl))).index;
+        index = tab.index < n ? n - count : n;
     } else if (prevEl) {
-        const p = (await browser.tabs.get(parseInt(prevEl.id, 10))).index;
-        index = tab.index > p ? p + 1 : p;
+        const p = (await browser.tabs.get(lastTabId(prevEl))).index;
+        index = tab.index > p ? p + 1 : p + 1 - count;
     }
     if (index !== undefined && index !== tab.index) {
-        await browser.tabs.move(tabId, { index });
+        await browser.tabs.move(moveIds, { index });
+        if (count > 1) await settleSplit(tabIds, index, useNext ? nextEl : null, useNext ? null : prevEl);
     }
 
     // The browser may regroup a tab moved onto a group's edge; put it right.
     tab = await browser.tabs.get(tabId);
-    if (tab.groupId != groupId) await setGroup(tabId, groupId);
+    if (tab.groupId != groupId) await setGroup(tabIds, groupId);
+}
+
+// Browsers differ on how the index counts when several tabs move to the right
+// at once, so check where a split pair landed against its neighbour, correct
+// once if needed, then make sure the second tab sits right after the first.
+async function settleSplit(tabIds, index, nextEl, prevEl) {
+    const first = (await browser.tabs.get(tabIds[0])).index;
+    let want;
+    if (nextEl) want = (await browser.tabs.get(firstTabId(nextEl))).index - tabIds.length;
+    else if (prevEl) want = (await browser.tabs.get(lastTabId(prevEl))).index + 1;
+    if (want !== undefined && first !== want) {
+        await browser.tabs.move(tabIds, { index: index + (want - first) });
+    }
+    for (let i = 1; i < tabIds.length; i++) {
+        const anchor = (await browser.tabs.get(tabIds[i - 1])).index;
+        const here = (await browser.tabs.get(tabIds[i])).index;
+        if (here !== anchor + 1) await browser.tabs.move(tabIds[i], { index: here < anchor ? anchor : anchor + 1 });
+    }
 }
 
 updateTabs();
