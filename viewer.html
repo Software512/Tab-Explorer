@@ -340,6 +340,12 @@
             cursor: grab;
         }
 
+        /* The tab this page runs in: clicking it does nothing, but it can be dragged. */
+        .tabContainer.thisTab,
+        .splitView .thisTab {
+            cursor: grab;
+        }
+
         /* On touchscreens a vertical swipe over a tab still scrolls the page, but
            a sideways swipe is left to the page so it can start dragging the tab
            at once (see "Touch dragging" in viewer.js). */

@@ -99,8 +99,22 @@ async function updateTabs() {
         else sections.push(section);
     }
     document.getElementById("boxOfTabs").replaceChildren(...sections);
+    markThisTab(currentTab && currentTab.id);
     document.body.classList.toggle("anySelected", selectedTabs.size > 0);
     syncGroupCheckboxes();
+}
+
+// The box (or, in a split view box, the half) showing the tab this page runs
+// in. Clicking it can't switch to anything, so it shows a grab cursor instead
+// of a pointer and clicks on it are ignored (see "Clicks").
+function markThisTab(tabId) {
+    const container = containerFor(tabId);
+    if (!container) return;
+    if (container.classList.contains("splitView")) {
+        container.querySelectorAll(`[data-tab-id="${tabId}"]`).forEach((el) => el.classList.add("thisTab"));
+    } else {
+        container.classList.add("thisTab");
+    }
 }
 
 function createGroupHeader(group) {
@@ -636,7 +650,10 @@ addEventListener("click", async (e) => {
             // In a split view box, each half's x closes only that side.
             browser.tabs.remove(clickedTabId(e, targetContainer));
         } else {
-            browser.tabs.update(clickedTabId(e, targetContainer), { active: true });
+            const tabId = clickedTabId(e, targetContainer);
+            // This page's own tab is already the one showing.
+            if (tabId === thisTabsID) return;
+            browser.tabs.update(tabId, { active: true });
             // A tab in another window: bring that window to the front too.
             const windowId = parseInt(targetContainer.closest(".windowBox").dataset.windowId, 10);
             browser.windows.update(windowId, { focused: true });
@@ -825,8 +842,32 @@ function beginDrag(el) {
         needsEnforce: false,     // set when the boxes were moved and pinned order must be re-checked
         intent: null,            // what the boxes were last arranged for, so the same spot isn't redone
     };
+    // Where every box was when the drag began, to put them back if the drag
+    // leaves the page (see restoreDragOrigin).
+    drag.origin = [...document.querySelectorAll(".windowBox")].map((box) => [box, [...box.children]]);
     dragging = true;
     return tabUnit.length;
+}
+
+// The pointer left the page or went over the menu bar, where letting go
+// leaves the tabs where they are: show them back in their original places.
+function restoreDragOrigin() {
+    if (!drag || drag.intent === "origin") return;
+    for (const [box, children] of drag.origin) box.append(...children);
+    drag.intent = "origin";
+    drag.targetBox = drag.el.parentElement;
+    drag.targetGroupId = drag.groupId;
+    drag.needsEnforce = false;
+    restylePreview();
+}
+
+// Dropping into a collapsed window opens it, so the user can see where the
+// tabs went (the next redraw keeps it open).
+function openTargetWindow(d) {
+    const section = d.targetBox && d.targetBox.closest(".windowSection");
+    if (!section || section.open) return;
+    section.open = true;
+    collapsedWindows.delete(parseInt(section.dataset.windowId, 10));
 }
 
 // If tabs are every tab of one group in this window (and nothing else), the
@@ -985,8 +1026,11 @@ function handleDragOver(e) {
     if (!drag) return;
     e.dataTransfer.dropEffect = "move";
 
-    // Passing over the menu bar leaves the boxes where they are.
-    if (e.target.closest("#menuBar")) return;
+    // Over the menu bar, letting go does nothing: show the original places.
+    if (e.target.closest("#menuBar")) {
+        restoreDragOrigin();
+        return;
+    }
 
     // Over a window's title (open or collapsed): drop at the end of that window.
     const summary = e.target.closest(".windowSection > summary");
@@ -1081,11 +1125,18 @@ function nearestOnRow(e, box) {
     return null;
 }
 
+// Leaving the browser window (relatedTarget is null only then) cancels the
+// drop, so show the boxes back where they started.
+addEventListener("dragleave", (e) => {
+    if (drag && !e.relatedTarget) restoreDragOrigin();
+});
+
 addEventListener("drop", (e) => {
     if (!drag) return;
     e.preventDefault();
     if (endedAsLongPress()) return;  // dragend opens the menu
     drag.dropped = true;
+    if (drag.intent === "origin") { finishDrag(); return; }  // over the menu bar: nothing moves
     commitDrop(drag)
         .catch((error) => console.error(error))
         .finally(finishDrag);
@@ -1207,6 +1258,7 @@ addEventListener("pointerup", (e) => {
     setTimeout(() => removeEventListener("click", swallowClick, true), 0);
     if (!drag) return;
     drag.dropped = true;
+    if (drag.intent === "origin") { finishDrag(); return; }  // off the page or over the menu bar
     commitDrop(drag)
         .catch((error) => console.error(error))
         .finally(finishDrag);
@@ -1250,7 +1302,8 @@ function moveTouchDrag() {
     const x = touch.lastX, y = touch.lastY;
     touch.image.style.transform = `translate(${x - touch.offsetX}px, ${y - touch.offsetY}px)`;
     const target = document.elementFromPoint(x, y);
-    if (target) {
+    if (!target) restoreDragOrigin();  // off the page
+    else {
         onDragOver({
             target,
             clientX: x,
@@ -1286,6 +1339,7 @@ function endTouchDrag() {
 // after every drop each dragged split pair (on its own or inside a group) is
 // checked and joined again if it came apart.
 async function commitDrop(d) {
+    openTargetWindow(d);
     const splits = d.unit.filter((el) => el.classList.contains("splitView")).map(tabIdsOf);
     try {
         await moveDroppedTabs(d);
