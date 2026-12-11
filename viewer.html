@@ -4,6 +4,15 @@
 <head>
     <title>Tab Explorer</title>
     <style>
+        /* Viewer zoom. viewer.js sets --zoom (1 = 100%) and only the cards'
+           sizes use it, so tabs, groups, split view boxes, icons, previews and
+           text scale together and keep their shape. Thin borders and outlines
+           stay 1px. The menu bar, window titles and right-click menu don't
+           scale. */
+        :root {
+            --zoom: 1;
+        }
+
         img {
             pointer-events: none;
         }
@@ -41,6 +50,34 @@
             background-color: #e8e8e8;
         }
 
+        /* Zoom control: - / 100% / + just left of the close button. */
+        #zoomControl {
+            display: flex;
+            align-items: center;
+            margin-right: 8px;
+        }
+
+        #zoomOutButton, #zoomInButton {
+            font: 18px/24px sans-serif;
+            color: #333;
+        }
+
+        #zoomOutButton:disabled, #zoomInButton:disabled {
+            color: #bbb;
+            cursor: default;
+            background-color: transparent;
+        }
+
+        #zoomReadout {
+            width: auto;
+            min-width: 48px;
+            padding: 0 4px;
+            font: 13px/24px sans-serif;
+            color: #333;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+        }
+
         #closePageButton {
             background-image: url("assets/close.svg");
         }
@@ -50,6 +87,8 @@
             display: flex;
             flex-wrap: wrap;
             overflow: clip;
+            /* Lets the last card's trailing gap run into the body's margin, so
+               this stays 8px (the body margin) at any zoom. */
             margin-right: -8px;
         }
 
@@ -74,19 +113,21 @@
         }
 
         .tabContainer, .tabGroupHeader {
-            left: -8px;
+            left: calc(-8px * var(--zoom));
             position: relative;
             cursor: pointer;
-            border-radius: 6px;
+            border-radius: calc(6px * var(--zoom));
             border: black 1px solid;
-            margin-left: 8px;
-            margin-bottom: 8px;
+            margin-left: calc(8px * var(--zoom));
+            margin-bottom: calc(8px * var(--zoom));
+            /* Text inside a card is sized relative to this. */
+            font-size: calc(16px * var(--zoom));
         }
 
         .tabContainer {
-            padding: 8px;
-            width: 128px;
-            height: 96px;
+            padding: calc(8px * var(--zoom));
+            width: calc(128px * var(--zoom));
+            height: calc(96px * var(--zoom));
         }
 
         .tabGroupHeader {
@@ -94,7 +135,7 @@
             height: stretch;
             width: fit-content;
             margin-right: 0;
-            border-radius: 6px 0 0 6px;
+            border-radius: calc(6px * var(--zoom)) 0 0 calc(6px * var(--zoom));
         }
 
         /* Every box in a group takes exactly the room a loose tab does, so its
@@ -106,14 +147,14 @@
             border-inline-color: transparent;
             border-radius: 0;
             margin-left: 0;
-            padding-left: 16px;
+            padding-left: calc(16px * var(--zoom));
         }
         
         .tabGroupHeader > div {
-            padding: 8px;
-            width: 128px;
-            height: 96px;
-            border-radius: 6px;
+            padding: calc(8px * var(--zoom));
+            width: calc(128px * var(--zoom));
+            height: calc(96px * var(--zoom));
+            border-radius: calc(6px * var(--zoom));
             border: none;
             outline: 1px solid black;
             z-index: 100;
@@ -121,23 +162,23 @@
         }
 
         .lastInGroup {
-            border-radius: 0 6px 6px 0;
+            border-radius: 0 calc(6px * var(--zoom)) calc(6px * var(--zoom)) 0;
             border-right-color: black;
         }
 
         .tabHeader {
             display: flex;
-            font-size: 14px;
-            line-height: 16px;
+            font-size: 87.5%;
+            line-height: calc(16px * var(--zoom));
             white-space: nowrap;
             overflow: clip;
         }
 
         .selectCheckbox {
             display: none;
-            width: 16px;
-            height: 16px;
-            margin: 0 8px 0 0;
+            width: calc(16px * var(--zoom));
+            height: calc(16px * var(--zoom));
+            margin: 0 calc(8px * var(--zoom)) 0 0;
             flex-shrink: 0;
             cursor: pointer;
         }
@@ -160,16 +201,16 @@
 
         .dragCountBadge {
             position: absolute;
-            right: 4px;
-            bottom: 4px;
-            min-width: 20px;
-            height: 20px;
-            padding: 0 6px;
+            right: calc(4px * var(--zoom));
+            bottom: calc(4px * var(--zoom));
+            min-width: calc(20px * var(--zoom));
+            height: calc(20px * var(--zoom));
+            padding: 0 calc(6px * var(--zoom));
             box-sizing: border-box;
-            border-radius: 10px;
+            border-radius: calc(10px * var(--zoom));
             background-color: #1a73e8;
             color: white;
-            font: bold 12px/20px sans-serif;
+            font: bold 75%/calc(20px * var(--zoom)) sans-serif;
             text-align: center;
         }
 
@@ -183,11 +224,11 @@
             flex-shrink: 0;
             padding: 0;
             /* Where the close button sits on other tabs, always shown. */
-            margin-left: 4px;
+            margin-left: calc(4px * var(--zoom));
             border: none;
-            background: transparent url("assets/pin.svg") center / 16px 16px no-repeat;
-            width: 16px;
-            height: 16px;
+            background: transparent url("assets/pin.svg") center / 100% no-repeat;
+            width: calc(16px * var(--zoom));
+            height: calc(16px * var(--zoom));
             cursor: pointer;
         }
 
@@ -234,17 +275,17 @@
 
         .splitHeader > .splitHalf + .splitHalf {
             border-left: 1px solid rgba(0, 0, 0, 0.35);
-            padding-left: 3px;
-            margin-left: 2px;
+            padding-left: calc(3px * var(--zoom));
+            margin-left: calc(2px * var(--zoom));
         }
 
         .splitHeader .favicon,
         .splitHeader .selectCheckbox {
-            margin-right: 3px;
+            margin-right: calc(3px * var(--zoom));
         }
 
         .splitHeader .closeTabButton {
-            margin-left: 1px;
+            margin-left: calc(1px * var(--zoom));
         }
 
         .splitPreviews {
@@ -252,31 +293,46 @@
             justify-content: space-between;
         }
 
+        /* Two halves and a small gap fill the width of a single preview. */
         .splitPreviewHalf {
             display: block;
             line-height: 0;
+            width: calc(50% - 1px * var(--zoom));
         }
 
         /* Each half shows the left part of its tab's preview. */
         .splitPreviewHalf > img {
             object-fit: cover;
             object-position: left top;
-            border-radius: 4px;
+            border-radius: calc(4px * var(--zoom));
         }
 
         .favicon {
-            width: 16px;
-            height: 16px;
-            margin-right: 8px;
+            width: calc(16px * var(--zoom));
+            height: calc(16px * var(--zoom));
+            margin-right: calc(8px * var(--zoom));
         }
 
         .tabPreviewContainer {
-            margin-top: 8px;
+            margin-top: calc(8px * var(--zoom));
             text-align: center;
         }
 
         .tabPreviewContainer > img {
-            border-radius: 4px;
+            border-radius: calc(4px * var(--zoom));
+        }
+
+        /* Previews fill the card's width at a fixed shape, 128 x 72 (63 x 72
+           for each half of a split view box), whatever the screenshot's shape. */
+        .tabPreviewContainer > img,
+        .splitPreviewHalf > img {
+            width: 100%;
+            height: auto;
+            aspect-ratio: 128 / 72;
+        }
+
+        .splitPreviewHalf > img {
+            aspect-ratio: 63 / 72;
         }
 
 
@@ -310,9 +366,9 @@
 
         .groupSelectCheckbox {
             display: none;
-            width: 16px;
-            height: 16px;
-            margin: 3px 6px 0 0;
+            width: calc(16px * var(--zoom));
+            height: calc(16px * var(--zoom));
+            margin: calc(3px * var(--zoom)) calc(6px * var(--zoom)) 0 0;
             flex-shrink: 0;
             cursor: pointer;
         }
@@ -331,10 +387,12 @@
             box-sizing: border-box;
             font: inherit;
             font-weight: bold;
+            /* The same size as the tabs' titles. */
+            font-size: 87.5%;
             background-color: rgba(255, 255, 255, 0.6);
             border: 1px solid rgba(0, 0, 0, 0.3);
-            border-radius: 4px;
-            padding: 2px 4px;
+            border-radius: calc(4px * var(--zoom));
+            padding: calc(2px * var(--zoom)) calc(4px * var(--zoom));
         }
 
         .groupTitleInput:focus {
@@ -344,12 +402,12 @@
         .closeTabButton, .closeGroupButton {
             padding: 0;
             border: none;
-            background: transparent url("assets/close.svg") center / 16px 16px no-repeat;
-            width: 16px;
-            height: 16px;
+            background: transparent url("assets/close.svg") center / 100% no-repeat;
+            width: calc(16px * var(--zoom));
+            height: calc(16px * var(--zoom));
             flex-shrink: 0;
-            margin-left: 4px;
-            border-radius: 4px;
+            margin-left: calc(4px * var(--zoom));
+            border-radius: calc(4px * var(--zoom));
             display: none;
             cursor: pointer;
         }
@@ -362,7 +420,7 @@
 
         /* Line up with the name field, which is a little taller than the icon. */
         .closeGroupButton {
-            margin-top: 3px;
+            margin-top: calc(3px * var(--zoom));
         }
 
         .tabContainer:hover .closeTabButton,
@@ -374,6 +432,11 @@
 
 <body>
     <div id="menuBar">
+        <div id="zoomControl">
+            <button id="zoomOutButton" class="menuButton" aria-label="Zoom out" title="Zoom out (Ctrl+-)">&minus;</button>
+            <button id="zoomReadout" class="menuButton" aria-label="Reset zoom" title="Reset to 100% (Ctrl+0)">100%</button>
+            <button id="zoomInButton" class="menuButton" aria-label="Zoom in" title="Zoom in (Ctrl++)">+</button>
+        </div>
         <button id="closePageButton" class="menuButton" aria-label="Close" title="Close Tab Explorer"></button>
     </div>
     <div id="boxOfTabs"></div>

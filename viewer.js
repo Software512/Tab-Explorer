@@ -308,6 +308,7 @@ function createSplitContainer(left, right, group, isLastInGroup, previews) {
 }
 
 // Two half previews and a 2px gap fill the 128px a single preview takes.
+// (These set each preview's shape; the CSS scales it to the card's width.)
 const SPLIT_PREVIEW_WIDTH = 63;
 
 function createPreviewImage(src, width = 128) {
@@ -530,6 +531,71 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("blur", hideContextMenu);
 addEventListener("scroll", hideContextMenu, true);
+
+
+// ---------- Zoom ----------
+// The whole zoom is one CSS variable, --zoom (1 = 100%). The card sizes in
+// viewer.html are multiples of it, so the cards scale and the grid reflows;
+// nothing outside the cards uses it. Drag and drop
+// hit-tests against live element rectangles, and the touch thresholds are
+// about finger movement on screen, so neither needs to know the zoom.
+
+const ZOOM_MIN = 50, ZOOM_MAX = 200, ZOOM_STEP = 10;  // percent
+const ZOOM_KEY = "viewerZoom";
+var zoom = 100;
+
+function setZoom(percent, save = true) {
+    percent = Math.round(percent / ZOOM_STEP) * ZOOM_STEP;
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, percent || 100));
+    document.documentElement.style.setProperty("--zoom", zoom / 100);
+    document.getElementById("zoomReadout").textContent = zoom + "%";
+    document.getElementById("zoomOutButton").disabled = zoom <= ZOOM_MIN;
+    document.getElementById("zoomInButton").disabled = zoom >= ZOOM_MAX;
+    hideContextMenu();
+    if (save) localStorage.setItem(ZOOM_KEY, zoom);
+}
+
+setZoom(parseInt(localStorage.getItem(ZOOM_KEY), 10) || 100, false);
+
+// Another open Tab Explorer page changed the zoom: follow it.
+addEventListener("storage", (e) => {
+    if (e.key === ZOOM_KEY) setZoom(parseInt(e.newValue, 10) || 100, false);
+});
+
+document.getElementById("zoomOutButton").addEventListener("click", () => setZoom(zoom - ZOOM_STEP));
+document.getElementById("zoomInButton").addEventListener("click", () => setZoom(zoom + ZOOM_STEP));
+document.getElementById("zoomReadout").addEventListener("click", () => setZoom(100));
+
+// Ctrl (or Cmd) with +, - or 0 zooms the viewer instead of the browser page.
+addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") setZoom(zoom + ZOOM_STEP);
+    else if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") setZoom(zoom - ZOOM_STEP);
+    else if (e.key === "0" || e.code === "Numpad0") setZoom(100);
+    else return;
+    e.preventDefault();
+});
+
+// Ctrl+scroll (and touchpad pinch, which arrives as Ctrl+wheel) zooms the
+// viewer too: one step per mouse-wheel notch. Touchpads send many small
+// deltas instead, so those are added up until they make a step.
+var wheelZoomDelta = 0;
+addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const delta = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY : e.deltaY * 50;
+    if (!delta) return;
+    if (Math.abs(delta) >= 50) {
+        wheelZoomDelta = 0;
+        setZoom(zoom - Math.sign(delta) * ZOOM_STEP);
+        return;
+    }
+    if (Math.sign(delta) !== Math.sign(wheelZoomDelta)) wheelZoomDelta = 0;
+    wheelZoomDelta += delta;
+    if (Math.abs(wheelZoomDelta) < 50) return;
+    setZoom(zoom - Math.sign(wheelZoomDelta) * ZOOM_STEP);
+    wheelZoomDelta = 0;
+}, { passive: false });
 
 
 // ---------- Clicks ----------
