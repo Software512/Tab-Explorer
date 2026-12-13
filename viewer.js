@@ -246,11 +246,11 @@ function createFavicon(tab) {
     // Another extension's page or icon can't be loaded from here (the browser
     // blocks it and logs an error), so those get the puzzle piece instead. So do
     // extension pages with no favicon, this one included, and chrome://extensions
-    // (whose chrome:// icon can't be loaded either). Any other page with no
+    // or edge://extensions (whose browser-internal icon can't be loaded either). Any other page with no
     // favicon, or one that fails to load, gets the globe.
     const isExtension = (url) => /^(chrome|moz)-extension:\/\//.test(url || "");
     const isOtherExtension = (url) => isExtension(url) && !url.startsWith(location.origin + "/");
-    const isExtensionsPage = /^chrome:\/\/extensions(\/|$)/.test(tab.url || "");
+    const isExtensionsPage = /^(chrome|edge):\/\/extensions(\/|$)/.test(tab.url || "");
     favicon.onerror = () => { favicon.onerror = null; favicon.src = "assets/globe.svg"; };
     if (isExtensionsPage) favicon.src = "assets/puzzle.svg";
     else if (tab.favIconUrl && !isOtherExtension(tab.favIconUrl) && !isOtherExtension(tab.url)) favicon.src = tab.favIconUrl;
