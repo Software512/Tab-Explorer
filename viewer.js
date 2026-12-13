@@ -13,6 +13,30 @@ var lastCheckedTabId = null;  // anchor for shift-click range selection
 
 browser.tabs.getCurrent((tab) => { thisTabsID = tab.id });
 
+// Microsoft Edge shows tab groups in its own palette under the same colour
+// names, so the page is marked and viewer.html picks Edge's colours.
+function isEdge() {
+    const brands = navigator.userAgentData && navigator.userAgentData.brands;
+    if (brands) return brands.some((b) => b.brand === "Microsoft Edge");
+    return /\bEdg\//.test(navigator.userAgent);
+}
+document.documentElement.classList.toggle("edge", isEdge());
+
+// ---------- Group colours ----------
+// A group's header and tabs carry the class group-<colour> (grey, blue, ...,
+// the names the tabGroups API uses); viewer.html turns it into the colour for
+// this browser and light or dark mode.
+
+function groupColorClass(el) {
+    return [...el.classList].find((c) => c.startsWith("group-"));
+}
+
+function setGroupColor(el, color) {
+    const old = groupColorClass(el);
+    if (old) el.classList.remove(old);
+    if (color) el.classList.add("group-" + color);
+}
+
 
 // ---------- Rendering ----------
 
@@ -123,7 +147,7 @@ function createGroupHeader(group) {
     groupHeader.id = "group-" + group.id;
     groupHeader.dataset.groupId = group.id;
     groupHeader.draggable = true;
-    groupHeader.style.backgroundColor = group.color;
+    setGroupColor(groupHeader, group.color);
     groupHeader.title = "Drag to move the whole group";
 
     const groupHeaderInner = document.createElement("DIV");
@@ -162,11 +186,9 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     tabContainer.draggable = true;
     if (tab.pinned) tabContainer.classList.add("pinned");
     if (group) {
-        tabContainer.style.backgroundColor = group.color;
+        setGroupColor(tabContainer, group.color);
         tabContainer.classList.add("inTabGroup");
         if (isLastInGroup) tabContainer.classList.add("lastInGroup");
-    } else {
-        tabContainer.style.backgroundColor = "lightgrey";
     }
 
     const tabHeader = document.createElement("DIV");
@@ -267,11 +289,9 @@ function createSplitContainer(left, right, group, isLastInGroup, previews) {
     tabContainer.draggable = true;
     if (left.pinned) tabContainer.classList.add("pinned");
     if (group) {
-        tabContainer.style.backgroundColor = group.color;
+        setGroupColor(tabContainer, group.color);
         tabContainer.classList.add("inTabGroup");
         if (isLastInGroup) tabContainer.classList.add("lastInGroup");
-    } else {
-        tabContainer.style.backgroundColor = "lightgrey";
     }
 
     const tabHeader = document.createElement("DIV");
@@ -943,7 +963,6 @@ function makeDragImage(el, count) {
     const image = el.cloneNode(true);
     image.removeAttribute("id");
     image.classList.remove("inTabGroup", "lastInGroup");
-    if (el.classList.contains("tabContainer")) image.style.backgroundColor = "lightgrey";
     image.style.opacity = "1";
     if (count > 1) {
         // Several ticked tabs: show how many are coming along.
@@ -964,7 +983,7 @@ function restylePreview() {
     for (const box of document.querySelectorAll(".windowBox")) {
         const colors = {};
         for (const header of box.querySelectorAll(".tabGroupHeader")) {
-            colors[header.dataset.groupId] = header.style.backgroundColor;
+            colors[header.dataset.groupId] = groupColorClass(header);
         }
         for (const child of box.children) {
             let next = child.nextElementSibling;
@@ -975,9 +994,14 @@ function restylePreview() {
             }
             if (!child.classList.contains("tabContainer")) continue;
             const g = effectiveGroup(child);
-            // A tab dropped into a group in another window gets that window's header colour.
-            const color = g != -1 ? (colors[g] || child.style.backgroundColor) : "lightgrey";
-            child.style.backgroundColor = color;
+            // A tab dropped into a group in another window gets that window's
+            // header colour. Leaving a group only drops inTabGroup: the colour
+            // class stays but shows only on tabs inside a group (viewer.html).
+            if (g != -1 && colors[g]) {
+                const old = groupColorClass(child);
+                if (old) child.classList.remove(old);
+                child.classList.add(colors[g]);
+            }
             child.classList.toggle("inTabGroup", g != -1);
             const nextInGroup = next && next.classList.contains("tabContainer") && effectiveGroup(next) == g;
             child.classList.toggle("lastInGroup", g != -1 && !nextInGroup);
