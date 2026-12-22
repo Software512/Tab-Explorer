@@ -64,14 +64,14 @@
             }
 
             /* The icons are grey for a light page; flip them to light grey. */
-            .closeTabButton, .closeGroupButton, .pinButton, #closePageButton,
+            .closeTabButton, .closeGroupButton, .pinButton, #closePageButton, #windowFilterReset,
             .favicon[src="assets/puzzle.svg"], .favicon[src="assets/globe.svg"] {
                 filter: invert(1);
             }
 
             /* The inversion flips this button's hover colour too, so it is
                given as the inverse of --menu-hover (#3c4043). */
-            #closePageButton:hover {
+            #closePageButton:hover, #windowFilterReset:hover {
                 background-color: #c3bfbc;
             }
         }
@@ -137,6 +137,8 @@
         }
 
         .tabGroupHeader[class*="group-"],
+        .stack[class*="group-"],
+        #stackBar[class*="group-"],
         .tabContainer.inTabGroup[class*="group-"] {
             background-color: color-mix(in srgb, var(--group) var(--group-strength), var(--page-bg));
         }
@@ -166,6 +168,66 @@
             border-bottom: 1px solid var(--menu-border);
         }
 
+        /* Which view is showing, then the overview's window filter, on the left. */
+        #viewSwitch {
+            display: flex;
+            padding: 2px;
+            border-radius: 6px;
+            background-color: var(--loose-tab);
+        }
+
+        #viewSwitch > button {
+            padding: 0 12px;
+            border: none;
+            border-radius: 4px;
+            background: transparent;
+            font: 600 13px/24px system-ui, sans-serif;
+            color: var(--menu-text);
+            cursor: pointer;
+        }
+
+        #viewSwitch > button[aria-pressed="true"] {
+            background-color: var(--page-bg);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+        }
+
+        #windowFilter {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin-left: 8px;
+        }
+
+        /* The browser puts its own arrow right at the edge, so draw one instead. */
+        #windowFilterPicker {
+            position: relative;
+        }
+
+        #windowFilterPicker::after {
+            content: "";
+            position: absolute;
+            right: 12px;
+            top: 9px;
+            width: 5px;
+            height: 5px;
+            border: solid var(--menu-text);
+            border-width: 0 2px 2px 0;
+            rotate: 45deg;
+            pointer-events: none;
+        }
+
+        #windowFilterSelect {
+            appearance: none;
+            height: 28px;
+            padding: 0 28px 0 12px;
+            border: none;
+            border-radius: 6px;
+            background-color: var(--loose-tab);
+            font: 600 13px system-ui, sans-serif;
+            color: var(--menu-text);
+            cursor: pointer;
+        }
+
         .menuButton {
             width: 24px;
             height: 24px;
@@ -184,7 +246,7 @@
         #zoomControl {
             display: flex;
             align-items: center;
-            margin-right: 8px;
+            margin: 0 8px 0 auto;
         }
 
         #zoomOutButton, #zoomInButton {
@@ -209,6 +271,10 @@
         }
 
         #closePageButton {
+            background-image: url("assets/close.svg");
+        }
+
+        #windowFilterReset {
             background-image: url("assets/close.svg");
         }
 
@@ -565,11 +631,357 @@
         .tabGroupHeader:hover .closeGroupButton {
             display: unset;
         }
+
+        /* ---------- Overview ----------
+           Everything in here is sized in em, percentages or fractions of the
+           row, so the font size below is the only place zoom comes in. */
+        [hidden] {
+            display: none !important;
+        }
+
+        #overview {
+            padding: 0.25em 0.5em 1em;
+            font: calc(15px * var(--zoom))/1.4 system-ui, sans-serif;
+        }
+
+        #overview h2 {
+            margin: 0;
+            font-size: 1.15em;
+            font-weight: 650;
+        }
+
+        #overview button {
+            border: none;
+            font: inherit;
+            color: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        #overview button:focus-visible,
+        #menuBar :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        #overview .favicon {
+            flex: none;
+            width: 1.1em;
+            height: 1.1em;
+            margin: 0;
+        }
+
+        .clip {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        #pinnedSection {
+            display: flex;
+            align-items: center;
+            gap: 1em;
+            margin-bottom: 1.25em;
+        }
+
+        /* The rows are padded so hover outlines aren't cut off by scrolling. */
+        #pinnedScroller {
+            position: relative;
+            flex: 1;
+            min-width: 0;
+        }
+
+        #pinnedRow {
+            --fade-before: 0%;
+            --fade-after: 0%;
+            display: flex;
+            gap: 0.6em;
+            padding: 3px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            scroll-padding-inline: 4em;
+            mask-image: linear-gradient(to right, transparent, black var(--fade-before), black calc(100% - var(--fade-after)), transparent);
+        }
+
+        .moreBefore > #pinnedRow { --fade-before: 6em; }
+        .moreAfter > #pinnedRow { --fade-after: 6em; }
+
+        #overview .chip {
+            display: flex;
+            flex: none;
+            align-items: center;
+            gap: 0.5em;
+            max-width: 14em;
+            padding: 0.6em 0.9em;
+            border-radius: 0.6em;
+            background-color: var(--loose-tab);
+        }
+
+        #overview .rowArrow {
+            display: none;
+            position: absolute;
+            top: 50%;
+            translate: 0 -50%;
+            width: 2.4em;
+            height: 2.4em;
+            padding: 0;
+            border-radius: 0.6em;
+            background-color: var(--page-bg);
+            box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);
+        }
+
+        #pinnedBack { left: 0; }
+        #pinnedForward { right: 0; }
+
+        .moreBefore > #pinnedBack.rowArrow,
+        .moreAfter > #pinnedForward.rowArrow {
+            display: grid;
+            place-items: center;
+        }
+
+        #overview .rowArrow:hover, #overview .cardButton:hover {
+            background-color: var(--menu-hover);
+        }
+
+        /* Arrows drawn from two borders. */
+        .chevron {
+            display: block;
+            width: 0.5em;
+            height: 0.5em;
+            border: solid currentColor;
+            border-width: 0 0 0.15em 0.15em;
+            translate: 15% 0;
+            rotate: 45deg;
+        }
+
+        .chevron.forward {
+            translate: -15% 0;
+            rotate: 225deg;
+        }
+
+        #recentSection {
+            margin-bottom: 1.75em;
+        }
+
+        /* Always one row: it scrolls sideways when five don't fit. */
+        #recentRow {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(10em, 20em));
+            gap: 1em;
+            margin: 0.4em -3px 0;
+            padding: 3px;
+            overflow-x: auto;
+            scrollbar-width: thin;
+        }
+
+        #stackGrid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(14em, 1fr));
+            gap: 1em;
+            margin-top: 0.6em;
+        }
+
+        #overview .stack {
+            display: block;
+            min-width: 0;
+            padding: 1em;
+            border-radius: 0.9em;
+        }
+
+        .stack, #stackBar {
+            background-color: var(--loose-tab);
+        }
+
+        .stack:hover, .chip:hover, .card:hover .thumb {
+            outline: 2px solid var(--text);
+        }
+
+        /* Previews laid out from the top left to the bottom right, the last
+           one in front. */
+        .fan {
+            display: block;
+            position: relative;
+            aspect-ratio: 16 / 9;
+        }
+
+        .fan > .thumb {
+            position: absolute;
+            width: 72%;
+            box-shadow: 0 0.15em 0.5em rgba(0, 0, 0, 0.25);
+        }
+
+        .fan > .thumb:nth-last-child(1) { right: 0; bottom: 0; }
+        .fan > .thumb:nth-last-child(2) { left: 14%; top: 14%; }
+        .fan > .thumb:nth-last-child(3) { left: 0; top: 0; }
+        .fan > .thumb:first-child { left: 0; top: 0; }
+        .fan > .thumb:only-child { width: 100%; }
+
+        .thumb {
+            display: block;
+            box-sizing: border-box;
+            aspect-ratio: 16 / 9;
+            border: 1px solid var(--menu-border);
+            border-radius: 0.5em;
+            overflow: hidden;
+            background-color: var(--page-bg);
+        }
+
+        .thumb > img:not(.favicon) {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: left top;
+        }
+
+        .thumb.noPreview {
+            display: grid;
+            place-items: center;
+        }
+
+        #overview .noPreview > .favicon {
+            width: 18%;
+            height: auto;
+            aspect-ratio: 1;
+        }
+
+        .stackLabel, .cardLabel {
+            display: flex;
+            align-items: center;
+            gap: 0.5em;
+            margin-top: 0.5em;
+        }
+
+        .stackLabel {
+            margin-top: 0.9em;
+            font-weight: 650;
+        }
+
+        .stackCount {
+            font-weight: normal;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .groupDot {
+            flex: none;
+            width: 0.9em;
+            height: 0.9em;
+            border-radius: 50%;
+            background-color: var(--group, #80868b);
+        }
+
+        /* An open stack: its name on its colour, then its tabs. */
+        #stackBar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.6em;
+            margin-bottom: 1.25em;
+            padding: 0.7em;
+            border-radius: 0.9em;
+        }
+
+        #overview #backButton {
+            display: flex;
+            align-items: center;
+            gap: 0.4em;
+            margin-right: 0.4em;
+            padding: 0.45em 0.9em;
+            border-radius: 0.6em;
+            background-color: var(--page-bg);
+            font-weight: 600;
+        }
+
+        .stackIcon {
+            display: flex;
+        }
+
+        .cardGrid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(12.5em, 1fr));
+            gap: 1.25em 1em;
+            margin: 0.6em 0 1.75em;
+        }
+
+        .card {
+            position: relative;
+            min-width: 0;
+        }
+
+        #overview .cardOpen {
+            display: block;
+            width: 100%;
+            padding: 0;
+            border-radius: 0.5em;
+            background: transparent;
+        }
+
+        .cardNote {
+            display: block;
+            margin-left: 1.9em;
+            font-size: 87.5%;
+            opacity: 0.75;
+        }
+
+        /* A box cut in half: this tab is one side of a split view. */
+        .splitMark {
+            flex: none;
+            width: 1em;
+            height: 0.8em;
+            border: 1px solid currentColor;
+            border-radius: 0.2em;
+            background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+            opacity: 0.75;
+        }
+
+        /* Close (on hover) or unpin (always there), on the preview's corner. The
+           icon is a mask, so it takes the text colour in light and dark mode. */
+        #overview .cardButton {
+            position: absolute;
+            top: 0.4em;
+            right: 0.4em;
+            width: 1.8em;
+            height: 1.8em;
+            padding: 0;
+            border-radius: 0.45em;
+            background-color: var(--page-bg);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+        }
+
+        .cardButton::before {
+            content: "";
+            display: block;
+            height: 100%;
+            background-color: var(--menu-text);
+            mask: url("assets/close.svg") center / 60% no-repeat;
+        }
+
+        .cardPin::before { mask-image: url("assets/pin.svg"); }
+        .cardPin:hover::before { mask-image: url("assets/unpin.svg"); }
+
+        .cardClose { opacity: 0; }
+        .card:hover .cardClose, .cardClose:focus-visible { opacity: 1; }
+
+        /* Touchscreens can't hover, and swipe the row instead of using arrows. */
+        @media (hover: none) {
+            .cardClose { opacity: 1; }
+            #pinnedScroller > .rowArrow.rowArrow.rowArrow { display: none; }
+        }
     </style>
 </head>
 
 <body>
     <div id="menuBar">
+        <div id="viewSwitch" role="group" aria-label="View">
+            <button id="overviewButton" aria-pressed="true">Overview</button>
+            <button id="allTabsButton" aria-pressed="false">All tabs</button>
+        </div>
+        <div id="windowFilter" hidden>
+            <span id="windowFilterPicker"><select id="windowFilterSelect" aria-label="Windows shown"></select></span>
+            <button id="windowFilterReset" class="menuButton" aria-label="Show all windows" title="Show all windows" hidden></button>
+        </div>
         <div id="zoomControl">
             <button id="zoomOutButton" class="menuButton" aria-label="Zoom out" title="Zoom out (Ctrl+-)">&minus;</button>
             <button id="zoomReadout" class="menuButton" aria-label="Reset zoom" title="Reset to 100% (Ctrl+0)">100%</button>
@@ -577,7 +989,36 @@
         </div>
         <button id="closePageButton" class="menuButton" aria-label="Close" title="Close Tab Explorer"></button>
     </div>
+    <!-- Filled in by overview.js -->
+    <div id="overview">
+        <div id="stackList">
+            <section id="pinnedSection" hidden>
+                <h2>Pinned</h2>
+                <div id="pinnedScroller">
+                    <div id="pinnedRow"></div>
+                    <button id="pinnedBack" class="rowArrow" aria-label="Earlier pinned tabs"><span class="chevron"></span></button>
+                    <button id="pinnedForward" class="rowArrow" aria-label="More pinned tabs"><span class="chevron forward"></span></button>
+                </div>
+            </section>
+            <section id="recentSection" hidden>
+                <h2>Recent</h2>
+                <div id="recentRow"></div>
+            </section>
+            <h2 id="stacksTitle"></h2>
+            <div id="stackGrid"></div>
+        </div>
+        <div id="stackView" hidden>
+            <div id="stackBar">
+                <button id="backButton" data-key="back"><span class="chevron"></span>Overview</button>
+                <span class="stackIcon"></span>
+                <h2 id="stackName"></h2>
+                <span id="stackDetail"></span>
+            </div>
+            <div id="stackTabs"></div>
+        </div>
+    </div>
     <div id="boxOfTabs"></div>
+    <script src="overview.js"></script>
     <script src="viewer.js"></script>
 </body>
 

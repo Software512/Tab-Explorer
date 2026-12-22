@@ -9,6 +9,7 @@ var collapsedWindows = new Set();  // window ids whose section the user closed
 // Tabs ticked on this page. Kept entirely separate from the browser's own tab
 // selection (highlighting) in the tab strip: neither one changes the other.
 var selectedTabs = new Set();
+var pageData = null;    // what the last updateTabs fetched, for renderView
 var lastCheckedTabId = null;  // anchor for shift-click range selection
 
 browser.tabs.getCurrent((tab) => { thisTabsID = tab.id });
@@ -58,7 +59,6 @@ async function updateTabs() {
         browser.storage.session.get(null),
         browser.tabs.getCurrent(),
     ]);
-    const thisWindowId = currentTab ? currentTab.windowId : null;
     // A newer render started, or a drag began, while we were waiting.
     if (seq !== renderSeq) return;
     if (dragging || editingTitle) {
@@ -71,6 +71,34 @@ async function updateTabs() {
     for (const id of selectedTabs) if (!openIds.has(id)) selectedTabs.delete(id);
     if (!openIds.has(lastCheckedTabId)) lastCheckedTabId = null;
 
+    // Both views number the windows the same way.
+    const windowNumbers = new Map();
+    for (const tab of tabs) {
+        if (!windowNumbers.has(tab.windowId)) windowNumbers.set(tab.windowId, windowNumbers.size + 1);
+    }
+    pageData = { tabs, tabGroups, previews, currentTab, windowNumbers };
+    renderView();
+}
+
+// Draw the chosen view (see overview.js) from the last fetched tabs. The other
+// one is left empty or hidden.
+function renderView() {
+    const overview = view === "overview";
+    document.getElementById("overviewButton").setAttribute("aria-pressed", overview);
+    document.getElementById("allTabsButton").setAttribute("aria-pressed", !overview);
+    document.getElementById("overview").hidden = !overview;
+    if (!overview) document.getElementById("windowFilter").hidden = true;
+    if (!pageData) return;
+    if (overview) {
+        document.getElementById("boxOfTabs").replaceChildren();
+        renderOverview(pageData);
+    } else {
+        renderAllTabs(pageData);
+    }
+}
+
+function renderAllTabs({ tabs, tabGroups, previews, currentTab, windowNumbers }) {
+    const thisWindowId = currentTab ? currentTab.windowId : null;
     const groupsById = new Map(tabGroups.map((g) => [g.id, g]));
     const tabsByWindow = new Map();
     for (const tab of tabs) {
@@ -81,9 +109,7 @@ async function updateTabs() {
     // Tab indexes are per window, so each window gets its own section, shown
     // as a collapsible <details>. The window this page is in comes first.
     const sections = [];
-    let windowNumber = 0;
     for (const [windowId, windowTabs] of tabsByWindow) {
-        windowNumber++;
         windowTabs.sort((a, b) => a.index - b.index);
         const section = document.createElement("DETAILS");
         section.className = "windowSection";
@@ -96,7 +122,7 @@ async function updateTabs() {
             section.open = !collapsedWindows.has(windowId);
         }
         const summary = document.createElement("SUMMARY");
-        summary.textContent = "Window " + windowNumber + (windowId === thisWindowId ? " (This Window)" : "");
+        summary.textContent = "Window " + windowNumbers.get(windowId) + (windowId === thisWindowId ? " (This Window)" : "");
         section.appendChild(summary);
 
         const windowBox = document.createElement("DIV");
@@ -415,6 +441,8 @@ browser.runtime.onMessage.addListener(async (message) => {
     if (message.previewUpdated) {
         const tabId = message.previewUpdated;
         const src = (await browser.storage.session.get(tabId.toString()))[tabId];
+        if (pageData) pageData.previews[tabId] = src;
+        updateOverviewPreview(tabId, src);
         const container = containerFor(tabId);
         if (!container) return;
         // In a split view box, only that tab's half of the preview changes.
@@ -505,7 +533,7 @@ function hideContextMenu() {
 }
 
 addEventListener("contextmenu", (e) => {
-    const tabContainer = e.target.closest(".tabContainer");
+    const tabContainer = e.target.closest(".tabContainer, .overviewTab");
     // A touch long press already opened the menu (see "Touch dragging").
     if (tabContainer && performance.now() - longPressMenuAt < 2000) { e.preventDefault(); return; }
     hideContextMenu();
@@ -647,6 +675,10 @@ addEventListener("click", async (e) => {
         browser.tabs.remove(current.id);
         return;
     }
+    if (e.target.closest("#overview")) {
+        onOverviewClick(e).catch((error) => console.error(error));
+        return;
+    }
     // A click on blank space (not a tab, group, window title, menu or the
     // right-click menu) unticks every tab. Browsers don't send a click after a
     // drag or a touch scroll, and touch drags swallow theirs.
@@ -679,13 +711,16 @@ addEventListener("click", async (e) => {
             const tabId = clickedTabId(e, targetContainer);
             // This page's own tab is already the one showing.
             if (tabId === thisTabsID) return;
-            browser.tabs.update(tabId, { active: true });
-            // A tab in another window: bring that window to the front too.
-            const windowId = parseInt(targetContainer.closest(".windowBox").dataset.windowId, 10);
-            browser.windows.update(windowId, { focused: true });
+            switchToTab(tabId, parseInt(targetContainer.closest(".windowBox").dataset.windowId, 10));
         }
     }
 });
+
+function switchToTab(tabId, windowId) {
+    browser.tabs.update(tabId, { active: true });
+    // A tab in another window: bring that window to the front too.
+    browser.windows.update(windowId, { focused: true });
+}
 
 // Pin or unpin a tab, or both tabs of a split view. The browser pins one tab at
 // a time, and a split view can't mix pinned and unpinned tabs, so it separates
