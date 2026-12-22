@@ -316,7 +316,7 @@ function describeTab(el, tab, context) {
     el.dataset.tabId = tab.id;
     el.dataset.tabIds = pair.join(" ");
     el.dataset.windowId = tab.windowId;
-    el.title = tab.title;
+    el.title = tabTooltip(tab);
     if (pair.length > 1) {
         el.classList.add("splitView", "splitHalf");
         el.dataset.splitViewId = tab.splitViewId;

@@ -230,7 +230,7 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     tabHeader.appendChild(createFavicon(tab));
     const tabTitle = document.createElement("SPAN");
     tabTitle.textContent = tab.title;
-    tabTitle.title = tab.title;  // full name on hover, as it may be cut off
+    tabTitle.title = tabTooltip(tab);
     tabTitle.className = "tabTitle";
     tabHeader.appendChild(tabTitle);
     tabContainer.appendChild(tabHeader);
@@ -256,6 +256,23 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
         tabHeader.appendChild(closeButton);  // in line with the title
     }
     return tabContainer;
+}
+
+// A tab's tooltip: its full title, as it may be cut off, then its short address.
+function tabTooltip(tab) {
+    const address = shortAddress(tab.url || tab.pendingUrl);
+    return address ? tab.title + "\n" + address : tab.title;
+}
+
+// Just the site of a web page ("mail.google.com"), or the browser page
+// ("chrome://settings"). Empty for the rest, such as files and extension pages,
+// which have no short address worth showing.
+function shortAddress(address) {
+    let url;
+    try { url = new URL(address); } catch { return ""; }
+    if (/^https?:$/.test(url.protocol)) return url.host.replace(/^www\./, "");
+    if (/^(chrome|edge):$/.test(url.protocol)) return url.protocol + "//" + url.host;
+    return "";
 }
 
 function createPinButton(title) {
@@ -334,7 +351,7 @@ function createSplitContainer(left, right, group, isLastInGroup, previews) {
         const half = document.createElement("DIV");
         half.className = "splitHalf";
         half.dataset.tabId = tab.id;
-        half.title = tab.title;  // titles are short here, so the full name is on hover
+        half.title = tabTooltip(tab);
         if (side === 0) {
             // One checkbox ticks the pair; it takes the left favicon's place.
             const checkbox = document.createElement("INPUT");
@@ -363,7 +380,7 @@ function createSplitContainer(left, right, group, isLastInGroup, previews) {
         const previewHalf = document.createElement("SPAN");
         previewHalf.className = "splitPreviewHalf";
         previewHalf.dataset.tabId = tab.id;
-        previewHalf.title = tab.title;
+        previewHalf.title = tabTooltip(tab);
         previewHalf.appendChild(createPreviewImage(previews[tab.id], SPLIT_PREVIEW_WIDTH));
         previewRow.appendChild(previewHalf);
     });
@@ -396,7 +413,7 @@ browser.tabs.onDetached.addListener(scheduleRender);
 browser.tabs.onReplaced.addListener(scheduleRender);
 browser.tabs.onUpdated.addListener((tabId, changeInfo) => {
     // Ignore the frequent loading/status noise; only redraw for things we show.
-    if ("groupId" in changeInfo || "title" in changeInfo || "favIconUrl" in changeInfo || "pinned" in changeInfo || "splitViewId" in changeInfo) {
+    if ("groupId" in changeInfo || "title" in changeInfo || "url" in changeInfo || "favIconUrl" in changeInfo || "pinned" in changeInfo || "splitViewId" in changeInfo) {
         scheduleRender();
     }
 });
