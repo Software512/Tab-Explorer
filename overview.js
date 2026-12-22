@@ -1,7 +1,7 @@
 // ---------- Overview ----------
 // The page's first view: instead of every tab at once, it shows stacks. A tab
 // group is a stack; loose tabs are stacked by site, and sites with only one tab
-// share the "Other" stack. Above them are a row of pinned tabs and the tabs used
+// share the "Other" stack (see buildStacks). Above them are a row of pinned tabs and the tabs used
 // most recently. Clicking a stack shows the tabs in it.
 // "All tabs" is the grid drawn by viewer.js, which also does the shared work:
 // fetching the tabs, the right-click menu, pinning, zoom and favicons.
@@ -65,8 +65,9 @@ function siteName(host, tabs) {
 // ---------- Stacks ----------
 
 // Tab groups first, in tab order, then sites from most tabs to fewest, then
-// "Other". The site being looked at keeps its stack down to its last tab, so
-// closing tabs in it doesn't suddenly leave the stack.
+// "Other", for sites with one tab. If only one tab would be in there, it gets a
+// stack named after its site instead. The stack being looked at stays as it is
+// down to its last tab, so closing tabs in it doesn't suddenly leave it.
 function buildStacks(tabs, groupsById) {
     const groups = new Map(), sites = new Map(), other = [];
     for (const tab of tabs) {
@@ -82,9 +83,12 @@ function buildStacks(tabs, groupsById) {
             sites.get(key).tabs.push(tab);
         }
     }
+    const isSingle = (stack) => stack.tabs.length < 2 && stack.key !== openStack;
+    const singles = [...sites.values()].filter(isSingle).length;
+    const useOther = singles > 1 || openStack === "other";
     const siteStacks = [];
     for (const stack of sites.values()) {
-        if (stack.tabs.length < 2 && stack.key !== openStack) { other.push(...stack.tabs); continue; }
+        if (useOther && isSingle(stack)) { other.push(...stack.tabs); continue; }
         stack.name = stack.name || siteName(stack.host, stack.tabs);
         siteStacks.push(stack);
     }
@@ -200,7 +204,7 @@ function renderOverview({ tabs, tabGroups, previews, currentTab, windowNumbers }
         }));
 
         document.getElementById("stacksTitle").textContent = stacks.length
-            ? "All " + countTabs(shown.length) + " in " + stacks.length + (stacks.length === 1 ? " stack" : " stacks")
+            ? countTabs(shown.length) + " in " + stacks.length + (stacks.length === 1 ? " stack" : " stacks")
             : "No other tabs are open";
         document.getElementById("stackGrid").replaceChildren(...stacks.map((s) => createStack(s, context)));
         updatePinnedEnds();
