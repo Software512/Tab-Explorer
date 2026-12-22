@@ -17,45 +17,32 @@ const FAN_COUNT = 3;          // previews shown on a stack
 
 // ---------- Sites ----------
 
-// Google's services share one domain, so they are told apart by address.
-const GOOGLE_SITES = [
-    [/^mail\.google\.com\//, "Gmail"],
-    [/^docs\.google\.com\/spreadsheets/, "Google Sheets"],
-    [/^docs\.google\.com\/presentation/, "Google Slides"],
-    [/^docs\.google\.com\/forms/, "Google Forms"],
-    [/^docs\.google\.com\//, "Google Docs"],
-    [/^drive\.google\.com\//, "Google Drive"],
-    [/^calendar\.google\.com\//, "Google Calendar"],
-    [/^(maps\.google\.com\/|google\.com\/maps)/, "Google Maps"],
-    [/^google\.com\/travel/, "Google Travel"],
-    [/^google\.com\//, "Google"],
-];
-
-// Which site a tab belongs to: { key, name }. The name is only final for the
-// special cases; for the rest siteName() looks for a nicer one.
+// Which site a tab belongs to: { key, name }. A website is its address (the host
+// name), and has no name yet: siteName() finds one from its tabs.
 function siteOf(tab) {
     let url;
     try { url = new URL(tab.url || tab.pendingUrl); } catch { return { key: "browser", name: "Browser pages" }; }
     if (url.protocol === "file:") return { key: "file", name: "Local files" };
     if (/^(chrome|moz)-extension:$/.test(url.protocol)) return { key: "extension", name: "Extension pages" };
     if (!/^https?:$/.test(url.protocol)) return { key: "browser", name: "Browser pages" };
-    // The same site under another name: www., mobile and Wikipedia's languages.
-    const host = url.host
-        .replace(/^(www|m|mobile|old)\.(?=[^.]+\.)/, "")
-        .replace(/^.+\.wikipedia\.org$/, "wikipedia.org");
-    const google = GOOGLE_SITES.find(([pattern]) => pattern.test(host + url.pathname));
-    if (google) return { key: google[1], name: google[1] };
-    return { key: host, name: null };
+    // The usual prefixes for another version of the same site don't count.
+    return { key: url.host.replace(/^(www|m|mobile|old)\.(?=[^.]+\.)/, ""), name: null };
 }
 
-// A site's name as its own page titles write it: the "YouTube" in "Some video -
-// YouTube", when it matches the address. Otherwise the address itself.
+// A site's name as its own page titles write it: the "Example" in "Some page -
+// Example" for example.com, or "Example Mail" for mail.example.com. It has to
+// match the address; when no title has one that does, the address is the name.
 function siteName(host, tabs) {
-    const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-    const wanted = new Set([plain(host), ...host.split(".").slice(0, -1).filter((part) => part.length > 2)]);
+    const labels = new Set(host.split(".").slice(0, -1).filter((label) => label.length > 2));
+    const matches = (part) => {
+        const words = part.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+        const joined = words.join("");  // "Two Words" is often twowords.com
+        return words.length > 0 && (labels.has(joined) || joined === host.replace(/[^\p{L}\p{N}]/gu, "")
+            || words.every((word) => labels.has(word)));
+    };
     for (const tab of tabs) {
         const parts = (tab.title || "").split(/\s[-\u2013\u2014|\u00b7\u2022:]\s|:\s/);
-        const name = parts.reverse().find((part) => wanted.has(plain(part)));
+        const name = parts.reverse().find(matches);
         if (name) return name.trim();
     }
     return host;
@@ -91,6 +78,11 @@ function buildStacks(tabs, groupsById) {
         if (useOther && isSingle(stack)) { other.push(...stack.tabs); continue; }
         stack.name = stack.name || siteName(stack.host, stack.tabs);
         siteStacks.push(stack);
+    }
+    // Two addresses with the same name: show the addresses, to tell them apart.
+    const names = siteStacks.map((stack) => stack.name);
+    for (const stack of siteStacks) {
+        if (names.filter((name) => name === stack.name).length > 1) stack.name = stack.host;
     }
     siteStacks.sort((a, b) => b.tabs.length - a.tabs.length);
     const stacks = [...groups.values(), ...siteStacks];
