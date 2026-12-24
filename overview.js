@@ -319,7 +319,6 @@ function describeTab(el, tab, context) {
     el.title = tabTooltip(tab);
     if (pair.length > 1) {
         el.classList.add("splitView", "splitHalf");
-        el.dataset.splitViewId = tab.splitViewId;
         const partner = context.tabsById.get(pair.find((id) => id !== tab.id));
         el.title += "\nIn split view with " + partner.title;
     }

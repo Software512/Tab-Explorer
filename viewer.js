@@ -593,8 +593,9 @@ function openContextMenu(tabContainer, clientX, clientY) {
     const closeIds = half && tabContainer.contains(half) ? [parseInt(half.dataset.tabId, 10)] : tabIds;
     addItem("Close " + (closeIds.length > 1 ? "tabs" : "tab"), () => browser.tabs.remove(closeIds));
     // Split view boxes among the targets can be separated into their two tabs.
+    // Only in "All tabs": the overview shows the two as separate cards anyway.
     const splitIds = [...new Set(targets.filter((t) => t.dataset.splitViewId).map((t) => parseInt(t.dataset.splitViewId, 10)))];
-    if (splitIds.length && typeof browser.tabs.unsplit === "function") {
+    if (view === "all" && splitIds.length && typeof browser.tabs.unsplit === "function") {
         addItem(splitIds.length > 1 ? "Separate split views" : "Separate split view", async () => {
             for (const id of splitIds) await browser.tabs.unsplit(id);
         });
