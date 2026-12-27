@@ -11,7 +11,6 @@ var openStack = null;         // key of the stack being shown, or null for all s
 var windowFilter = null;      // id of the only window to show, or null for all
 var overviewScroll = 0;       // where the page was scrolled when a stack was opened
 
-const RECENT_COUNT = 5;
 const FAN_COUNT = 3;          // previews shown on a stack
 
 
@@ -91,15 +90,17 @@ function buildStacks(tabs, groupsById) {
     return stacks;
 }
 
-// The last tabs switched to, without pinned ones (they have their own row).
+// The last tabs switched to: as many as the settings say, and without pinned
+// ones (they have their own row) unless the settings include them.
 // Browsers before Chromium 121 don't report lastAccessed; the row is hidden there.
 function recentTabs(tabs) {
     const recent = [];
-    for (const tab of tabs.filter((t) => t.lastAccessed && !t.pinned).sort((a, b) => b.lastAccessed - a.lastAccessed)) {
+    const candidates = tabs.filter((t) => t.lastAccessed && (settings.recentPinned || !t.pinned));
+    for (const tab of candidates.sort((a, b) => b.lastAccessed - a.lastAccessed)) {
+        if (recent.length >= settings.recentCount) break;
         // The two sides of a split view open together: one card is enough.
         if (isSplit(tab) && recent.some((t) => t.splitViewId === tab.splitViewId)) continue;
         recent.push(tab);
-        if (recent.length === RECENT_COUNT) break;
     }
     return recent;
 }
@@ -190,6 +191,8 @@ function renderOverview({ tabs, tabGroups, previews, currentTab, windowNumbers }
 
         const recent = recentTabs(shown);
         document.getElementById("recentSection").hidden = !recent.length;
+        // With only a few recent tabs, keep room for up to five, so the cards don't grow.
+        document.getElementById("recentRow").style.setProperty("--columns", Math.max(recent.length, Math.min(settings.recentCount, 5)));
         document.getElementById("recentRow").replaceChildren(...recent.map((t) => {
             const elsewhere = windowFilter === null && t.windowId !== thisWindowId;
             return createCard(t, context, "recent", timeAgo(t.lastAccessed) + (elsewhere ? ", " + windowName(t.windowId) : ""));

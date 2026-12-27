@@ -1,6 +1,20 @@
-browser.action.onClicked.addListener(() => {
-    browser.tabs.create({ url: "viewer.html" });
-});
+// Open Tab Explorer. With "Only one Tab Explorer tab per window" on (settings.js
+// stores it), switch to the one in this window instead, if there is one.
+async function openViewer(tab) {
+    const { onePerWindow } = await browser.storage.local.get("onePerWindow");
+    if (onePerWindow) {
+        const inWindow = await browser.tabs.query(tab ? { windowId: tab.windowId } : { lastFocusedWindow: true });
+        const viewers = inWindow.filter((t) => (t.url || t.pendingUrl || "").startsWith(browser.runtime.getURL("viewer.html")));
+        if (viewers.length) {
+            const viewer = viewers.find((t) => t.active) || viewers[0];
+            await browser.tabs.update(viewer.id, { active: true });
+            return;
+        }
+    }
+    await browser.tabs.create({ url: "viewer.html" });
+}
+
+browser.action.onClicked.addListener(openViewer);
 
 var tabTimeout;
 browser.tabs.onActivated.addListener(() => {
@@ -14,10 +28,8 @@ browser.tabs.onRemoved.addListener((tabId) => {
     browser.storage.session.remove(tabId.toString());
 });
 
-browser.commands.onCommand.addListener((command) => {
-    if (command === "open-page") {
-        browser.tabs.create({ url: "viewer.html" });
-    }
+browser.commands.onCommand.addListener((command, tab) => {
+    if (command === "open-page") openViewer(tab);
 });
 
 // Wide enough to stay sharp in the overview's cards and at 200% zoom, yet small

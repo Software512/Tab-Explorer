@@ -14,10 +14,12 @@
         }
 
         /* ---------- Colours ----------
-           Every colour the page uses lives here, so dark mode (which follows
-           the browser's page colour scheme) only has to swap these. */
+           Every colour the page uses lives here, so dark mode only has to swap
+           these. settings.js gives the page the class "dark" when the Color theme
+           setting, or the browser it follows, says so. (:where keeps the dark
+           rules exactly as strong as the light ones they replace.) */
         :root {
-            color-scheme: light dark;  /* checkboxes, fields and scrollbars follow too */
+            color-scheme: light;  /* checkboxes, fields and scrollbars follow too */
             --page-bg: white;
             --text: #202124;
             --loose-tab: #eee;
@@ -37,8 +39,9 @@
             --group-strength: 45%;
         }
 
-        @media (prefers-color-scheme: dark) {
-            :root {
+        :where(.dark) {
+            &:root {
+                color-scheme: dark;
                 --page-bg: #202124;
                 --text: #e8eaed;
                 --loose-tab: #35363a;
@@ -59,13 +62,15 @@
 
             /* The icons are grey for a light page; flip them to light grey. */
             .closeTabButton, .closeGroupButton, .pinButton, #closePageButton, #windowFilterReset,
+            #settingsButton, #closeSettingsButton,
             .favicon[src="assets/puzzle.svg"], .favicon[src="assets/globe.svg"] {
                 filter: invert(1);
             }
 
-            /* The inversion flips this button's hover colour too, so it is
+            /* The inversion flips these buttons' hover colour too, so it is
                given as the inverse of --menu-hover (#3c4043). */
-            #closePageButton:hover, #windowFilterReset:hover {
+            #closePageButton:hover, #windowFilterReset:hover, #closeSettingsButton:hover,
+            #settingsButton:hover, #settingsButton[aria-expanded="true"] {
                 background-color: #c3bfbc;
             }
         }
@@ -98,7 +103,7 @@
         .edge .group-cyan   { --group: #038387; }
         .edge .group-orange { --group: #ca5010; }
 
-        @media (prefers-color-scheme: dark) {
+        :where(.dark) {
             .group-grey   { --group: #dadce0; }
             .group-blue   { --group: #8ab4f8; }
             .group-red    { --group: #f28b82; }
@@ -111,16 +116,16 @@
 
             /* Edge's dark-mode colours aren't shown in its picker, so these
                are the same colours lightened to read on a dark page. */
-            .edge [class*="group-"] { --group: color-mix(in srgb, var(--edge-group) 55%, white); }
-            .edge .group-grey   { --edge-group: #706d6b; }
-            .edge .group-blue   { --edge-group: #296eeb; }
-            .edge .group-red    { --edge-group: #c239b3; }
-            .edge .group-yellow { --edge-group: #986f0b; }
-            .edge .group-green  { --edge-group: #004e8c; }
-            .edge .group-pink   { --edge-group: #e3008c; }
-            .edge .group-purple { --edge-group: #8230ff; }
-            .edge .group-cyan   { --edge-group: #038387; }
-            .edge .group-orange { --edge-group: #ca5010; }
+            &.edge [class*="group-"] { --group: color-mix(in srgb, var(--edge-group) 55%, white); }
+            &.edge .group-grey   { --edge-group: #706d6b; }
+            &.edge .group-blue   { --edge-group: #296eeb; }
+            &.edge .group-red    { --edge-group: #c239b3; }
+            &.edge .group-yellow { --edge-group: #986f0b; }
+            &.edge .group-green  { --edge-group: #004e8c; }
+            &.edge .group-pink   { --edge-group: #e3008c; }
+            &.edge .group-purple { --edge-group: #8230ff; }
+            &.edge .group-cyan   { --edge-group: #038387; }
+            &.edge .group-orange { --edge-group: #ca5010; }
         }
 
         /* Loose tabs are plain; a tab only takes its group's colour while it is
@@ -162,15 +167,16 @@
             border-bottom: 1px solid var(--menu-border);
         }
 
-        /* Which view is showing, then the overview's window filter, on the left. */
-        #viewSwitch {
+        /* Which view is showing, then the overview's window filter, on the left. The
+           settings menu's choices look the same. */
+        #viewSwitch, .choices {
             display: flex;
             padding: 2px;
             border-radius: 6px;
             background-color: var(--loose-tab);
         }
 
-        #viewSwitch > button {
+        #viewSwitch > button, .choices > button {
             padding: 0 12px;
             border: none;
             border-radius: 4px;
@@ -180,7 +186,7 @@
             cursor: pointer;
         }
 
-        #viewSwitch > button[aria-pressed="true"] {
+        #viewSwitch > button[aria-pressed="true"], .choices > button[aria-pressed="true"] {
             background-color: var(--page-bg);
             box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
         }
@@ -232,11 +238,11 @@
             cursor: pointer;
         }
 
-        .menuButton:hover {
+        .menuButton:hover, .menuButton[aria-expanded="true"] {
             background-color: var(--menu-hover);
         }
 
-        /* Zoom control: - / 100% / + just left of the close button. */
+        /* Zoom control: - / 100% / + just left of the settings and close buttons. */
         #zoomControl {
             display: flex;
             align-items: center;
@@ -268,8 +274,130 @@
             background-image: url("assets/close.svg");
         }
 
-        #windowFilterReset {
+        #windowFilterReset, #closeSettingsButton {
             background-image: url("assets/close.svg");
+        }
+
+        #settingsButton {
+            margin-right: 4px;
+            background-image: url("assets/settings.svg");
+        }
+
+        /* ---------- Settings menu ----------
+           Drops down from the menu bar. In a low window it scrolls, under its
+           header. Like the bar, it doesn't scale with the zoom. */
+        #settingsMenu {
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 8px;
+            box-sizing: border-box;
+            width: 400px;
+            max-width: calc(100vw - 16px);
+            max-height: calc(100vh - 56px);
+            overflow-y: auto;
+            background-color: var(--page-bg);
+            border: 1px solid var(--menu-border);
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            font: 14px/1.4 system-ui, sans-serif;
+        }
+
+        #settingsHeader {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px 8px 16px;
+            background-color: var(--page-bg);
+        }
+
+        #settingsMenu h2, #settingsMenu h3 {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 650;
+        }
+
+        #settingsMenu h3 {
+            padding: 6px 0 2px;
+            font-size: 14px;
+        }
+
+        .settingsPart {
+            padding: 8px 16px;
+            border-top: 1px solid var(--menu-border);
+        }
+
+        .settingRow {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px 12px;
+            min-height: 36px;
+        }
+
+        label.settingRow {
+            flex-wrap: nowrap;
+        }
+
+        .settingRow:has(:disabled) {
+            opacity: 0.5;
+        }
+
+        .settingNote {
+            display: block;
+            font-size: 13px;
+            opacity: 0.75;
+        }
+
+        #settingsMenu input[type="checkbox"] {
+            flex: none;
+            width: 18px;
+            height: 18px;
+            margin: 0;
+            accent-color: var(--accent);
+        }
+
+        #recentCountInput {
+            box-sizing: border-box;
+            width: 64px;
+            height: 30px;
+            padding: 0 4px 0 10px;
+            border: 1px solid var(--title-input-border);
+            border-radius: 6px;
+            background-color: var(--page-bg);
+            font: inherit;
+            color: inherit;
+        }
+
+        #openShortcut {
+            margin-left: auto;
+            padding: 0 9px;
+            border: 1px solid var(--menu-border);
+            border-radius: 6px;
+            font: 600 13px/26px system-ui, sans-serif;
+        }
+
+        .settingsButton {
+            padding: 0 12px;
+            border: none;
+            border-radius: 6px;
+            background-color: var(--loose-tab);
+            font: 600 13px/28px system-ui, sans-serif;
+            color: var(--menu-text);
+            cursor: pointer;
+        }
+
+        .settingsButton:hover {
+            background-color: var(--menu-hover);
+        }
+
+        #restoreSettingsButton {
+            display: block;
+            width: 100%;
+            margin: 4px 0;
         }
 
         .windowBox {
@@ -798,10 +926,11 @@
             margin-bottom: 1.75em;
         }
 
-        /* Always one row: it scrolls sideways when five don't fit. */
+        /* Always one row: it scrolls sideways when the tabs don't fit. overview.js
+           sets --columns. */
         #recentRow {
             display: grid;
-            grid-template-columns: repeat(5, minmax(10em, 20em));
+            grid-template-columns: repeat(var(--columns, 5), minmax(10em, 20em));
             gap: 1em;
             margin: 0.4em -3px 0;
             padding: 3px;
@@ -1003,6 +1132,7 @@
             #pinnedScroller > .rowArrow.rowArrow.rowArrow { display: none; }
         }
     </style>
+    <script src="settings.js"></script>
 </head>
 
 <body>
@@ -1020,7 +1150,71 @@
             <button id="zoomReadout" class="menuButton" aria-label="Reset zoom" title="Reset to 100% (Ctrl+0)">100%</button>
             <button id="zoomInButton" class="menuButton" aria-label="Zoom in" title="Zoom in (Ctrl++)">+</button>
         </div>
+        <button id="settingsButton" class="menuButton" aria-label="Settings" title="Settings" aria-expanded="false"></button>
         <button id="closePageButton" class="menuButton" aria-label="Close" title="Close Tab Explorer"></button>
+        <!-- See settings.js. A choice's data-setting and values are the setting's name and values. -->
+        <section id="settingsMenu" aria-label="Settings" hidden>
+            <div id="settingsHeader">
+                <h2>Settings</h2>
+                <button id="closeSettingsButton" class="menuButton" aria-label="Close settings" title="Close settings"></button>
+            </div>
+            <div class="settingsPart">
+                <div class="settingRow">
+                    <span>Color theme</span>
+                    <div class="choices" data-setting="theme" role="group" aria-label="Color theme">
+                        <button value="light">Light</button>
+                        <button value="dark">Dark</button>
+                        <button value="default">Browser default</button>
+                    </div>
+                </div>
+            </div>
+            <div class="settingsPart">
+                <label class="settingRow">
+                    <span>Recent tabs shown<span class="settingNote">0 turns the Recent row off.</span></span>
+                    <input id="recentCountInput" type="number" min="0" step="1">
+                </label>
+                <label class="settingRow">
+                    <span>Show pinned tabs in recent</span>
+                    <input id="recentPinnedCheckbox" type="checkbox">
+                </label>
+            </div>
+            <div class="settingsPart">
+                <h3>URL in tab tooltip</h3>
+                <div class="settingRow">
+                    <span>Overview</span>
+                    <div class="choices" data-setting="overviewUrl" role="group" aria-label="URL in tab tooltip, Overview">
+                        <button value="hidden">Hidden</button>
+                        <button value="short">Shortened</button>
+                        <button value="full">Full</button>
+                    </div>
+                </div>
+                <div class="settingRow">
+                    <span>All tabs</span>
+                    <div class="choices" data-setting="allTabsUrl" role="group" aria-label="URL in tab tooltip, All tabs">
+                        <button value="hidden">Hidden</button>
+                        <button value="short">Shortened</button>
+                        <button value="full">Full</button>
+                    </div>
+                </div>
+            </div>
+            <div class="settingsPart">
+                <label class="settingRow">
+                    <span>Only one Tab Explorer tab per window<span class="settingNote">Opening Tab Explorer switches to its tab if the current window already has one.</span></span>
+                    <input id="onePerWindowCheckbox" type="checkbox">
+                </label>
+            </div>
+            <div class="settingsPart">
+                <h3>Keyboard shortcuts</h3>
+                <div class="settingRow">
+                    <span>Open Tab Explorer</span>
+                    <kbd id="openShortcut"></kbd>
+                    <button id="changeShortcutButton" class="settingsButton" title="Opens the browser's shortcuts page">Change</button>
+                </div>
+            </div>
+            <div class="settingsPart">
+                <button id="restoreSettingsButton" class="settingsButton">Restore default settings</button>
+            </div>
+        </section>
     </div>
     <!-- Filled in by overview.js -->
     <div id="overview">

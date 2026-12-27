@@ -253,9 +253,12 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
     return tabContainer;
 }
 
-// A tab's tooltip: its full title, as it may be cut off, then its short address.
+// A tab's tooltip: its full title, as it may be cut off, then its address, as
+// chosen in the settings for the view being drawn.
 function tabTooltip(tab) {
-    const address = shortAddress(tab.url || tab.pendingUrl);
+    const style = view === "overview" ? settings.overviewUrl : settings.allTabsUrl;
+    const fullAddress = tab.url || tab.pendingUrl;
+    const address = style === "full" ? fullAddress : style === "short" ? shortAddress(fullAddress) : "";
     return address ? tab.title + "\n" + address : tab.title;
 }
 
