@@ -237,12 +237,7 @@ function createTabContainer(tab, group, isLastInGroup, previews) {
 
     const tabPreviewContainer = document.createElement("DIV");
     tabPreviewContainer.className = "tabPreviewContainer";
-    const tabPreview = document.createElement("IMG");
-    tabPreview.width = 128;
-    tabPreview.height = 72;
-    const previewData = previews[tab.id];
-    if (previewData) tabPreview.src = previewData;
-    tabPreviewContainer.appendChild(tabPreview);
+    tabPreviewContainer.appendChild(createPreview(tab, previews[tab.id]));
     tabContainer.appendChild(tabPreviewContainer);
 
     // Pinned tabs show the pin where the close button would be, all the time,
@@ -381,7 +376,7 @@ function createSplitContainer(left, right, group, isLastInGroup, previews) {
         previewHalf.className = "splitPreviewHalf";
         previewHalf.dataset.tabId = tab.id;
         previewHalf.title = tabTooltip(tab);
-        previewHalf.appendChild(createPreviewImage(previews[tab.id], SPLIT_PREVIEW_WIDTH));
+        previewHalf.appendChild(createPreview(tab, previews[tab.id]));
         previewRow.appendChild(previewHalf);
     });
     if (left.pinned) tabHeader.appendChild(createPinButton("Pinned. Click to unpin both tabs"));
@@ -390,16 +385,18 @@ function createSplitContainer(left, right, group, isLastInGroup, previews) {
     return tabContainer;
 }
 
-// Two half previews and a 2px gap fill the 128px a single preview takes.
-// (These set each preview's shape; the CSS scales it to the card's width.)
-const SPLIT_PREVIEW_WIDTH = 63;
-
-function createPreviewImage(src, width = 128) {
-    const img = document.createElement("IMG");
-    img.width = width;
-    img.height = 72;
-    if (src) img.src = src;
-    return img;
+// A tab's preview or, while it has none, its favicon on a plain tile (as in the
+// overview). The CSS sets the size and shape of both.
+function createPreview(tab, src) {
+    const preview = document.createElement(src ? "IMG" : "SPAN");
+    preview.className = "tabPreview";
+    if (src) {
+        preview.src = src;
+    } else {
+        preview.classList.add("noPreview");
+        preview.appendChild(createFavicon(tab));
+    }
+    return preview;
 }
 
 
@@ -464,8 +461,9 @@ browser.runtime.onMessage.addListener(async (message) => {
         if (!container) return;
         // In a split view box, only that tab's half of the preview changes.
         const half = container.querySelector(`.splitPreviewHalf[data-tab-id="${tabId}"]`);
-        if (half) half.replaceChildren(createPreviewImage(src, SPLIT_PREVIEW_WIDTH));
-        else container.getElementsByClassName("tabPreviewContainer")[0].replaceChildren(createPreviewImage(src));
+        const tab = pageData.tabs.find((t) => t.id === tabId);
+        if (!tab) return;
+        (half || container.querySelector(".tabPreviewContainer")).replaceChildren(createPreview(tab, src));
     }
 });
 

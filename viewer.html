@@ -20,7 +20,6 @@
             color-scheme: light dark;  /* checkboxes, fields and scrollbars follow too */
             --page-bg: white;
             --text: #202124;
-            --card-border: black;
             --loose-tab: #eee;
             --menu-border: rgba(0, 0, 0, 0.25);
             --menu-hover: #e8e8e8;
@@ -29,9 +28,7 @@
             --context-hover: #e8f0fe;
             --accent: #1a73e8;
             --on-accent: white;
-            --split-divider: rgba(0, 0, 0, 0.35);
-            --title-input-bg: rgba(255, 255, 255, 0.6);
-            --title-input-focus-bg: white;
+            --split-divider: rgba(0, 0, 0, 0.25);
             --title-input-border: rgba(0, 0, 0, 0.3);
             /* Behind an icon button (close) on hover; shows on any card colour. */
             --icon-hover: rgba(0, 0, 0, 0.1);
@@ -44,7 +41,6 @@
             :root {
                 --page-bg: #202124;
                 --text: #e8eaed;
-                --card-border: #5f6368;
                 --loose-tab: #35363a;
                 --menu-border: rgba(255, 255, 255, 0.2);
                 --menu-hover: #3c4043;
@@ -53,9 +49,7 @@
                 --context-hover: #394457;
                 --accent: #8ab4f8;
                 --on-accent: #202124;
-                --split-divider: rgba(255, 255, 255, 0.35);
-                --title-input-bg: rgba(0, 0, 0, 0.3);
-                --title-input-focus-bg: #202124;
+                --split-divider: rgba(255, 255, 255, 0.25);
                 --title-input-border: rgba(255, 255, 255, 0.3);
                 /* The icon buttons are drawn inverted in dark mode (see below),
                    which turns this dark tint into a light one. */
@@ -293,7 +287,7 @@
         }
 
         .windowSection > summary {
-            font-weight: bold;
+            font: 650 16px/18px system-ui, sans-serif;
             cursor: pointer;
             margin-bottom: 8px;
             user-select: none;
@@ -312,12 +306,15 @@
             left: calc(-8px * var(--zoom));
             position: relative;
             cursor: pointer;
-            border-radius: calc(6px * var(--zoom));
-            border: var(--card-border) 1px solid;
+            border-radius: calc(11px * var(--zoom));
+            /* Never seen (the card's colour shows through), but part of the
+               size that rows and groups are lined up by. */
+            border: 1px solid transparent;
             margin-left: calc(8px * var(--zoom));
             margin-bottom: calc(8px * var(--zoom));
             /* Text inside a card is sized relative to this. */
             font-size: calc(16px * var(--zoom));
+            font-family: system-ui, sans-serif;
         }
 
         .tabContainer {
@@ -327,44 +324,41 @@
         }
 
         .tabGroupHeader {
-            border-inline-color: transparent;
             height: stretch;
             width: fit-content;
             margin-right: 0;
-            border-radius: calc(6px * var(--zoom)) 0 0 calc(6px * var(--zoom));
+            border-radius: calc(11px * var(--zoom)) 0 0 calc(11px * var(--zoom));
         }
 
         /* Every box in a group takes exactly the room a loose tab does, so its
            rows line up with loose tabs' columns and never fit an extra box. The
-           side borders stay (made invisible, the group colour shows through) since
-           browsers round border widths differently from other lengths when the
-           display is scaled; the 8px gap becomes padding the colour fills. */
+           borders stay, since browsers round border widths differently from other
+           lengths when the display is scaled; the 8px gap becomes padding the
+           colour fills. */
         .inTabGroup {
-            border-inline-color: transparent;
             border-radius: 0;
             margin-left: 0;
             padding-left: calc(16px * var(--zoom));
+            /* Covers the hairline that can show between two boxes when their edge
+               falls between two screen pixels. */
+            box-shadow: -1px 0 color-mix(in srgb, var(--group) var(--group-strength), var(--page-bg));
         }
         
         .tabGroupHeader > div {
             padding: calc(8px * var(--zoom));
             width: calc(128px * var(--zoom));
             height: calc(96px * var(--zoom));
-            border-radius: calc(6px * var(--zoom));
-            border: none;
-            outline: 1px solid var(--card-border);
             z-index: 100;
             position: relative
         }
 
         .lastInGroup {
-            border-radius: 0 calc(6px * var(--zoom)) calc(6px * var(--zoom)) 0;
-            border-right-color: var(--card-border);
+            border-radius: 0 calc(11px * var(--zoom)) calc(11px * var(--zoom)) 0;
         }
 
         .tabHeader {
             display: flex;
-            font-size: 87.5%;
+            font-size: 81.25%;
             line-height: calc(16px * var(--zoom));
             white-space: nowrap;
             overflow: clip;
@@ -390,11 +384,6 @@
             display: none;
         }
 
-        .tabContainer.selected {
-            outline: 2px solid var(--accent);
-            outline-offset: -2px;
-        }
-
         .dragCountBadge {
             position: absolute;
             right: calc(4px * var(--zoom));
@@ -413,7 +402,13 @@
         .tabTitle {
             flex: 1;
             min-width: 0;
-            overflow: clip;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Too narrow to give up room for the dots. */
+        .splitHeader .tabTitle {
+            text-overflow: clip;
         }
 
         .pinButton {
@@ -501,7 +496,6 @@
         .splitPreviewHalf > img {
             object-fit: cover;
             object-position: left top;
-            border-radius: calc(4px * var(--zoom));
         }
 
         .favicon {
@@ -512,26 +506,52 @@
 
         .tabPreviewContainer {
             margin-top: calc(8px * var(--zoom));
-            text-align: center;
-        }
-
-        .tabPreviewContainer > img {
-            border-radius: calc(4px * var(--zoom));
         }
 
         /* Previews fill the card's width at a fixed shape, 128 x 72 (63 x 72
            for each half of a split view box), whatever the screenshot's shape. */
-        .tabPreviewContainer > img,
-        .splitPreviewHalf > img {
+        .tabPreview {
+            display: block;
+            box-sizing: border-box;
             width: 100%;
             height: auto;
             aspect-ratio: 128 / 72;
+            border: 1px solid var(--menu-border);
+            border-radius: calc(5px * var(--zoom));
+            background-color: var(--page-bg);
         }
 
-        .splitPreviewHalf > img {
+        .splitPreviewHalf > .tabPreview {
             aspect-ratio: 63 / 72;
         }
 
+        /* No preview yet: the tab's favicon on a plain tile, as in the overview. */
+        .tabPreview.noPreview {
+            display: grid;
+            place-items: center;
+        }
+
+        .tabPreview.noPreview > .favicon {
+            width: calc(24px * var(--zoom));
+            height: calc(24px * var(--zoom));
+            margin: 0;
+        }
+
+        /* The preview (both halves together in a split view) is outlined on hover,
+           as in the overview, and in the accent colour while the tab is ticked. */
+        .splitPreviews {
+            border-radius: calc(5px * var(--zoom));
+        }
+
+        .tabContainer:hover > .tabPreviewContainer > .tabPreview,
+        .tabContainer:hover > .splitPreviews {
+            outline: 2px solid var(--text);
+        }
+
+        .tabContainer.selected > .tabPreviewContainer > .tabPreview,
+        .tabContainer.selected > .splitPreviews {
+            outline: 2px solid var(--accent);
+        }
 
         .tabGroupHeader {
             cursor: grab;
@@ -589,18 +609,31 @@
             display: block;
             box-sizing: border-box;
             font: inherit;
-            font-weight: bold;
-            /* The same size as the tabs' titles. */
+            font-weight: 650;
             font-size: 87.5%;
-            background-color: var(--title-input-bg);
+            line-height: calc(16px * var(--zoom));
+            text-overflow: ellipsis;
+            /* Reads as a heading; the box shows on hover and while typing. */
+            background-color: transparent;
             color: inherit;
-            border: 1px solid var(--title-input-border);
+            border: 1px solid transparent;
             border-radius: calc(4px * var(--zoom));
             padding: calc(2px * var(--zoom)) calc(4px * var(--zoom));
         }
 
+        .groupTitleInput::placeholder {
+            color: inherit;
+            opacity: 0.75;
+        }
+
+        .groupTitleInput:hover {
+            border-color: var(--title-input-border);
+        }
+
         .groupTitleInput:focus {
-            background-color: var(--title-input-focus-bg);
+            background-color: var(--page-bg);
+            border-color: transparent;
+            outline: 2px solid var(--accent);
         }
 
         .closeTabButton, .closeGroupButton {
