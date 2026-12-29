@@ -582,24 +582,44 @@ function openContextMenu(tabContainer, clientX, clientY) {
         });
         menu.appendChild(item);
     };
-    addItem((allPinned ? "Unpin " : "Pin ") + plural, async () => {
+    const addDivider = () => menu.appendChild(document.createElement("HR"));
+    const addPinItem = () => addItem((allPinned ? "Unpin " : "Pin ") + plural, async () => {
         // Unpin from the last one back so the tabs keep their order.
         const ordered = allPinned ? [...targets].reverse() : targets;
         for (const t of ordered) await setPinned(tabIdsOf(t), !allPinned);
     });
-    // The two halves of a split view close separately: right-clicking one
-    // (when it isn't ticked) closes only that side.
-    const half = tabContainer.classList.contains("splitView") && !tabContainer.classList.contains("selected")
-        ? document.elementFromPoint(clientX, clientY)?.closest(".splitHalf, .splitPreviewHalf") : null;
-    const closeIds = half && tabContainer.contains(half) ? [parseInt(half.dataset.tabId, 10)] : tabIds;
-    addItem("Close " + (closeIds.length > 1 ? "tabs" : "tab"), () => browser.tabs.remove(closeIds));
-    // Split view boxes among the targets can be separated into their two tabs.
-    // Only in "All tabs": the overview shows the two as separate cards anyway.
-    const splitIds = [...new Set(targets.filter((t) => t.dataset.splitViewId).map((t) => parseInt(t.dataset.splitViewId, 10)))];
-    if (view === "all" && splitIds.length && typeof browser.tabs.unsplit === "function") {
-        addItem(splitIds.length > 1 ? "Separate split views" : "Separate split view", async () => {
-            for (const id of splitIds) await browser.tabs.unsplit(id);
-        });
+
+    if (view === "overview") {
+        addPinItem();
+        if (openStack && openStack.startsWith("group:")) addItem("Remove from group", () => removeFromGroups([tabIds]));
+        // Each side of a split view has its own card here, so Close closes only that side.
+        addItem("Close tab", () => browser.tabs.remove(Number(tabContainer.dataset.tabId)));
+    } else {
+        // The split view items act only on the split view that was right-clicked.
+        const clickedIds = tabIdsOf(tabContainer);
+        const isSplitView = clickedIds.length > 1;
+        const canSplit = typeof browser.tabs.createSplit === "function";
+        const boxes = targets.map(tabIdsOf);
+        if (isSplitView && canSplit) {
+            addItem("Separate split view", () => browser.tabs.unsplit(Number(tabContainer.dataset.splitViewId)));
+            addItem("Swap left and right tabs", () => swapSplit(clickedIds));
+            addDivider();
+        } else if (!isSplitView && canSplit && tabIds.length <= 2) {
+            addItem("Add to new split view", () => addToNewSplit(tabIds, clickedIds[0]));
+        }
+        addItem("Add " + plural + " to new group", () => addToNewGroup(boxes, clickedIds[0]));
+        if (targets.some((t) => t.classList.contains("inTabGroup"))) {
+            addItem("Remove from group", () => removeFromGroups(boxes));
+        }
+        addItem("Move " + plural + " to new window", () => moveToNewWindow(boxes));
+        addDivider();
+        addPinItem();
+        addDivider();
+        if (isSplitView) {
+            addItem("Close left tab", () => browser.tabs.remove(clickedIds[0]));
+            addItem("Close right tab", () => browser.tabs.remove(clickedIds[1]));
+        }
+        addItem("Close " + plural, () => browser.tabs.remove(tabIds));
     }
     document.body.appendChild(menu);
 
@@ -618,6 +638,116 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("blur", hideContextMenu);
 addEventListener("scroll", hideContextMenu, true);
+
+
+// ---------- What the right-click menu does ----------
+// `boxes` holds the tab ids of each box acted on, in page order: [id], or
+// [left, right] for a split view.
+
+const splitsAmong = (boxes) => boxes.filter((ids) => ids.length > 1);
+
+// One tab: open a new tab to its right, in a split view with it. Two tabs: move
+// the other one next to the clicked one and join them, in their page order.
+async function addToNewSplit(tabIds, clickedId) {
+    const clicked = await browser.tabs.get(clickedId);
+    if (tabIds.length === 1) {
+        await browser.tabs.create({ splitWithTabId: clickedId, windowId: clicked.windowId });
+        await browser.windows.update(clicked.windowId, { focused: true });
+        return;
+    }
+    // Only tabs side by side in the same window and group, both pinned or both
+    // not, can be joined. The clicked tab stays as it is; the other one adapts.
+    const otherId = tabIds.find((id) => id !== clickedId);
+    let other = await browser.tabs.get(otherId);
+    if (other.windowId !== clicked.windowId) {
+        await browser.tabs.move(otherId, { windowId: clicked.windowId, index: -1 });
+        other = await browser.tabs.get(otherId);
+    }
+    if (other.pinned !== clicked.pinned) other = await browser.tabs.update(otherId, { pinned: clicked.pinned });
+    if (other.groupId !== clicked.groupId) await setGroup(otherId, clicked.groupId);
+    const here = (await browser.tabs.get(otherId)).index;
+    const anchor = (await browser.tabs.get(clickedId)).index;
+    const index = anchor + (otherId === tabIds[1] ? 1 : 0) - (here < anchor ? 1 : 0);
+    if (index !== here) await browser.tabs.move(otherId, { index });
+    // A tab moved onto a group's edge may have been regrouped; put it right.
+    if ((await browser.tabs.get(otherId)).groupId !== clicked.groupId) await setGroup(otherId, clicked.groupId);
+    await rejoinSplit(tabIds);
+}
+
+async function swapSplit([leftId, rightId]) {
+    await browser.tabs.unsplit((await browser.tabs.get(leftId)).splitViewId);
+    await keepSplitsTogether([[rightId, leftId]]);
+}
+
+// Put the tabs in a new group where the clicked tab is or, if that one is in a
+// group, right after its group. Pinned tabs can't be in a group: the browser
+// unpins them, and the group goes after the tabs that are still pinned.
+async function addToNewGroup(boxes, clickedId) {
+    const tabIds = boxes.flat();
+    const { windowId, groupId: oldGroupId } = await browser.tabs.get(clickedId);
+    const tabs = (await browser.tabs.query({ windowId })).sort((a, b) => a.index - b.index);
+    const spot = oldGroupId === -1
+        ? tabs.findIndex((t) => t.id === clickedId)
+        : tabs.findLastIndex((t) => t.groupId === oldGroupId) + 1;
+    const staying = (list) => list.filter((t) => !tabIds.includes(t.id));
+    const index = Math.max(staying(tabs.slice(0, spot)).length, staying(tabs).filter((t) => t.pinned).length);
+
+    const groupId = await browser.tabs.group({ createProperties: { windowId }, tabIds });
+    await moveGroup(groupId, windowId, index);
+    // Grouping can shuffle tabs that came from different places.
+    for (let i = 0; i < tabIds.length; i++) {
+        if ((await browser.tabs.get(tabIds[i])).index !== index + i) await browser.tabs.move(tabIds[i], { index: index + i });
+    }
+    await keepSplitsTogether(splitsAmong(boxes));
+}
+
+async function removeFromGroups(boxes) {
+    const tabs = await Promise.all(boxes.flat().map((id) => browser.tabs.get(id)));
+    const grouped = tabs.filter((t) => t.groupId !== -1).map((t) => t.id);
+    if (grouped.length) await browser.tabs.ungroup(grouped);
+    await keepSplitsTogether(splitsAmong(boxes));
+}
+
+// Pinned tabs stay pinned and split views stay joined. A group that moves as a
+// whole stays a group; other tabs leave theirs.
+async function moveToNewWindow(boxes) {
+    const tabIds = boxes.flat();
+    const tabs = new Map((await browser.tabs.query({})).map((t) => [t.id, t]));
+    const isWhole = (groupId) => groupId !== -1
+        && [...tabs.values()].every((t) => t.groupId !== groupId || tabIds.includes(t.id));
+    const pinned = boxes.filter((ids) => tabs.get(ids[0]).pinned);
+    // What moves in one go: { groupId, count } for a whole group, or { ids }.
+    const units = [];
+    for (const ids of [...pinned, ...boxes.filter((ids) => !pinned.includes(ids))]) {
+        const { groupId } = tabs.get(ids[0]);
+        if (!isWhole(groupId)) units.push({ ids, count: ids.length });
+        else if (!units.some((u) => u.groupId === groupId)) {
+            units.push({ groupId, count: [...tabs.values()].filter((t) => t.groupId === groupId).length });
+        }
+    }
+    // The window opens with the first loose tab in it. With only groups to move
+    // it opens with a blank tab, closed again once they are there.
+    const first = units.find((u) => u.ids);
+    const newWindow = await browser.windows.create(first ? { tabId: first.ids[0] } : {});
+    const windowId = newWindow.id;
+    const blankIds = first ? [] : (await browser.tabs.query({ windowId })).map((t) => t.id);
+    let index = 0;
+    for (const unit of units) {
+        if (unit.groupId !== undefined) {
+            await browser.tabGroups.move(unit.groupId, { windowId, index });
+        } else {
+            for (let i = 0; i < unit.ids.length; i++) {
+                const tab = await browser.tabs.get(unit.ids[i]);
+                if (tab.windowId !== windowId || tab.index !== index + i) await browser.tabs.move(tab.id, { windowId, index: index + i });
+            }
+        }
+        index += unit.count;
+    }
+    if (blankIds.length) await browser.tabs.remove(blankIds);
+    // The browser unpins a tab that moves to another window; pin it again.
+    for (const ids of pinned) await setPinned(ids, true);
+    await keepSplitsTogether(splitsAmong(boxes));
+}
 
 
 // ---------- Zoom ----------
