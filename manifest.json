@@ -15,6 +15,17 @@
     "background": {
         "service_worker": "background.js"
     },
+    "content_scripts": [
+        {
+            "matches": [
+                "http://*/*",
+                "https://*/*"
+            ],
+            "js": [
+                "watch.js"
+            ]
+        }
+    ],
     "permissions": [
         "tabs",
         "tabGroups",

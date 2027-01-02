@@ -18,15 +18,21 @@ async function openViewer(tab) {
 
 browser.action.onClicked.addListener(openViewer);
 
-var tabTimeout;
-browser.tabs.onActivated.addListener(() => {
-    clearTimeout(tabTimeout);
-    tabTimeout = setTimeout(getTabPreview, 500);
+// A tab gets a new preview when it is switched to, when it finishes loading, when
+// its address changes, and when watch.js reports that the page looks different.
+browser.tabs.onActivated.addListener(({ tabId }) => queuePreview(tabId));
 
+browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (tab.active && (changeInfo.status === "complete" || changeInfo.url)) queuePreview(tabId);
+});
+
+browser.runtime.onMessage.addListener((message, sender) => {
+    if (message.pageChanged && sender.tab) queuePreview(sender.tab.id, 0);
 });
 
 // Previews share about 10 MB of storage, so free a closed tab's space.
 browser.tabs.onRemoved.addListener((tabId) => {
+    previewQueue.delete(tabId);
     browser.storage.session.remove(tabId.toString());
 });
 
@@ -75,34 +81,87 @@ function isBlockedPage(error) {
     return /permission|cannot be scripted|cannot access/i.test(String(error && error.message || error));
 }
 
-async function getTabPreview() {
-    let [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (!activeTab) return;
-    if (activeTab.status != "complete") {
-        tabTimeout = setTimeout(getTabPreview, 500);
+// The browser allows two screenshots per second, across all windows. So every
+// preview goes through one queue, which takes them one at a time and this many
+// milliseconds apart.
+const CAPTURE_INTERVAL = 700;
+const previewQueue = new Map();  // tab id -> when to take its preview
+var queueTimer;
+var capturing = false;
+var lastCapture = 0;
+
+// Asking again for a tab that is still waiting just moves its turn.
+function queuePreview(tabId, delay = 500) {
+    previewQueue.set(tabId, Date.now() + delay);
+    scheduleCapture();
+}
+
+function scheduleCapture() {
+    clearTimeout(queueTimer);
+    if (capturing || !previewQueue.size) return;
+    const next = Math.max(Math.min(...previewQueue.values()), lastCapture + CAPTURE_INTERVAL);
+    queueTimer = setTimeout(captureNext, Math.max(0, next - Date.now()));
+}
+
+async function captureNext() {
+    const [tabId] = [...previewQueue].reduce((first, other) => other[1] < first[1] ? other : first);
+    previewQueue.delete(tabId);
+    capturing = true;
+    try {
+        await updatePreview(tabId);
+    } catch (error) {
+        console.error(error);
+    }
+    capturing = false;
+    scheduleCapture();
+}
+
+// The tab, if it is showing a fully loaded page; otherwise undefined. Switching to
+// it or the end of loading puts it back in the queue.
+async function getShownTab(tabId) {
+    const tab = await browser.tabs.get(tabId).catch(() => undefined);
+    return tab && tab.active && tab.status === "complete" ? tab : undefined;
+}
+
+async function updatePreview(tabId) {
+    const tab = await getShownTab(tabId);
+    if (!tab) return;
+    if (!/^https?:\/\//.test(tab.url)) return removePreview(tabId);
+    if (!await hasSiteAccess()) return;
+    if ((await browser.windows.get(tab.windowId)).state === "minimized") return;
+
+    let screenshot;
+    try {
+        // Fails while the user is dragging a tab, which is no time for a screenshot.
+        await browser.tabs.move(tabId, { index: tab.index });
+        lastCapture = Date.now();
+        screenshot = await browser.tabs.captureVisibleTab(tab.windowId);
+    } catch (error) {
+        const message = String(error && error.message || error);
+        if (/dragging a tab/.test(message)) queuePreview(tabId);
+        else if (/MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND/.test(message)) queuePreview(tabId, 1000);
+        else if (isBlockedPage(error)) await removePreview(tabId);
+        else if (!/view is invisible/.test(message)) console.error(error);
         return;
     }
-    if (/^https?\:\/\/.*\/.*/.test(activeTab.url)) {
-        if (!await hasSiteAccess()) return;
-        try {
-            await browser.tabs.move(activeTab.id, { index: activeTab.index });
-            const tabPreviewImg = await shrinkPreview(await browser.tabs.captureVisibleTab());
-            // The tab may have closed in the meantime; don't leave its preview behind.
-            if (!(await browser.tabs.query({})).some((tab) => tab.id === activeTab.id)) return;
-            await browser.storage.session.set({ [activeTab.id]: tabPreviewImg });
-            console.log("tabUpdated")
-            try {
-                const response = await browser.runtime.sendMessage({ previewUpdated: activeTab.id });
-            } catch {
-                // Nobody's listening...
-            }
-        } catch (error) {
-            if (error == "Error: Tabs cannot be edited right now (user may be dragging a tab).") {
-                tabTimeout = setTimeout(getTabPreview, 500);
-            } else if (!isBlockedPage(error)) {
-                // A blocked page just goes without a preview.
-                console.error(error);
-            }
-        }
-    }
+
+    // The screenshot shows whatever was in the window at that moment. If the user
+    // switched tabs or went to another page meanwhile, it may be of the wrong one.
+    const preview = await shrinkPreview(screenshot);
+    const now = await getShownTab(tabId);
+    if (!now || now.windowId !== tab.windowId || now.url !== tab.url) return;
+    await browser.storage.session.set({ [tabId]: preview });
+    announcePreview(tabId);
+}
+
+// For a page that can't have a preview: don't keep showing the tab's last page.
+async function removePreview(tabId) {
+    const key = tabId.toString();
+    if (!(key in await browser.storage.session.get(key))) return;
+    await browser.storage.session.remove(key);
+    announcePreview(tabId);
+}
+
+function announcePreview(tabId) {
+    browser.runtime.sendMessage({ previewUpdated: tabId }).catch(() => { /* Nobody's listening... */ });
 }
