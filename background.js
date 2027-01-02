@@ -1,7 +1,8 @@
 // Open Tab Explorer. With "Only one Tab Explorer tab per window" on (settings.js
-// stores it), switch to the one in this window instead, if there is one.
+// stores it), switch to the one in this window instead, if there is one. Until a
+// setting is changed nothing is stored, so the default is repeated here.
 async function openViewer(tab) {
-    const { onePerWindow } = await browser.storage.local.get("onePerWindow");
+    const { onePerWindow } = await browser.storage.local.get({ onePerWindow: true });
     if (onePerWindow) {
         const inWindow = await browser.tabs.query(tab ? { windowId: tab.windowId } : { lastFocusedWindow: true });
         const viewers = inWindow.filter((t) => (t.url || t.pendingUrl || "").startsWith(browser.runtime.getURL("viewer.html")));

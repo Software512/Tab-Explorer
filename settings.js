@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
     recentPinned: false,      // show pinned tabs in Recent too
     overviewUrl: "short",     // address in tab tooltips: "hidden", "short" or "full"
     allTabsUrl: "short",
-    onePerWindow: false,      // opening Tab Explorer reuses its tab in the current window
+    onePerWindow: true,       // opening Tab Explorer reuses its tab in the current window (default also in background.js)
     hideAccessBanner: false,  // "Do not show again" on the site access banner (access.js)
 };
 var settings = loadSettings();
