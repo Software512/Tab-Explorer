@@ -62,7 +62,7 @@
 
             /* The icons are grey for a light page; flip them to light grey. */
             .closeTabButton, .closeGroupButton, .pinButton, #closePageButton, #windowFilterReset,
-            #settingsButton, #closeSettingsButton,
+            #settingsButton, #closeSettingsButton, #closeBannerButton,
             .favicon[src="assets/puzzle.svg"], .favicon[src="assets/globe.svg"] {
                 filter: invert(1);
             }
@@ -274,7 +274,7 @@
             background-image: url("assets/close.svg");
         }
 
-        #windowFilterReset, #closeSettingsButton {
+        #windowFilterReset, #closeSettingsButton, #closeBannerButton {
             background-image: url("assets/close.svg");
         }
 
@@ -398,6 +398,82 @@
             display: block;
             width: 100%;
             margin: 4px 0;
+        }
+
+        /* ---------- Site access banner ----------
+           Right under the menu bar, edge to edge like it, and scrolls away with
+           the page. The notice in the settings menu has the same button. */
+        #accessBanner {
+            display: flex;
+            align-items: center;
+            gap: 8px 16px;
+            margin: -8px -8px 8px;
+            padding: 8px 8px 8px 16px;
+            background-color: var(--context-hover);
+            border-bottom: 1px solid var(--menu-border);
+            font: 14px/1.4 system-ui, sans-serif;
+        }
+
+        #accessBanner[hidden], #accessNotice[hidden] {
+            display: none;
+        }
+
+        #accessBannerContent {
+            flex: 1;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 16px;
+        }
+
+        #accessBanner label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: auto;
+        }
+
+        #hideBannerCheckbox {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            accent-color: var(--accent);
+        }
+
+        #closeBannerButton {
+            flex: none;
+        }
+
+        #closeBannerButton:hover {
+            background-color: var(--icon-hover);
+        }
+
+        #accessBanner :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        #accessNotice {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background-color: var(--context-hover);
+        }
+
+        .allowAccessButton {
+            flex: none;
+            padding: 0 12px;
+            border: none;
+            border-radius: 6px;
+            background-color: var(--accent);
+            font: 600 13px/28px system-ui, sans-serif;
+            color: var(--on-accent);
+            cursor: pointer;
+        }
+
+        .allowAccessButton:hover {
+            filter: brightness(0.93);
         }
 
         .windowBox {
@@ -1140,6 +1216,7 @@
         }
     </style>
     <script src="settings.js"></script>
+    <script src="access.js"></script>
 </head>
 
 <body>
@@ -1164,6 +1241,11 @@
             <div id="settingsHeader">
                 <h2>Settings</h2>
                 <button id="closeSettingsButton" class="menuButton" aria-label="Close settings" title="Close settings"></button>
+            </div>
+            <!-- See access.js -->
+            <div id="accessNotice" class="settingsPart" hidden>
+                <span>Tab previews are off because Tab Explorer can't access all sites.</span>
+                <button class="allowAccessButton">Turn on previews</button>
             </div>
             <div class="settingsPart">
                 <div class="settingRow">
@@ -1222,6 +1304,15 @@
                 <button id="restoreSettingsButton" class="settingsButton">Restore default settings</button>
             </div>
         </section>
+    </div>
+    <!-- See access.js -->
+    <div id="accessBanner" role="region" aria-label="Site access" hidden>
+        <div id="accessBannerContent">
+            <span>Tab previews are off because Tab Explorer can't access all sites.</span>
+            <button class="allowAccessButton">Turn on previews</button>
+            <label><input id="hideBannerCheckbox" type="checkbox">Do not show again</label>
+        </div>
+        <button id="closeBannerButton" class="menuButton" aria-label="Close" title="Close"></button>
     </div>
     <!-- Filled in by overview.js -->
     <div id="overview">

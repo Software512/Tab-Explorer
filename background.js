@@ -8,6 +8,8 @@ async function openViewer(tab) {
         if (viewers.length) {
             const viewer = viewers.find((t) => t.active) || viewers[0];
             await browser.tabs.update(viewer.id, { active: true });
+            // Lets a closed site access banner return (access.js).
+            browser.runtime.sendMessage({ viewerOpened: viewer.id }).catch(() => { /* still loading: it shows anyway */ });
             return;
         }
     }
@@ -61,6 +63,18 @@ async function shrinkPreview(screenshot) {
     });
 }
 
+// Screenshots need access to all sites, which the user can take away. The viewer
+// shows a banner about it then (access.js).
+function hasSiteAccess() {
+    return browser.permissions.contains({ origins: ["<all_urls>"] });
+}
+
+// Browsers keep extensions off some pages, such as their own extension stores,
+// even with access to all sites.
+function isBlockedPage(error) {
+    return /permission|cannot be scripted|cannot access/i.test(String(error && error.message || error));
+}
+
 async function getTabPreview() {
     let [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!activeTab) return;
@@ -68,7 +82,8 @@ async function getTabPreview() {
         tabTimeout = setTimeout(getTabPreview, 500);
         return;
     }
-    if (/^https?\:\/\/.*\/.*/.test(activeTab.url) && !activeTab.url.startsWith("https://chromewebstore.google.com/")) {
+    if (/^https?\:\/\/.*\/.*/.test(activeTab.url)) {
+        if (!await hasSiteAccess()) return;
         try {
             await browser.tabs.move(activeTab.id, { index: activeTab.index });
             const tabPreviewImg = await shrinkPreview(await browser.tabs.captureVisibleTab());
@@ -84,7 +99,8 @@ async function getTabPreview() {
         } catch (error) {
             if (error == "Error: Tabs cannot be edited right now (user may be dragging a tab).") {
                 tabTimeout = setTimeout(getTabPreview, 500);
-            } else {
+            } else if (!isBlockedPage(error)) {
+                // A blocked page just goes without a preview.
                 console.error(error);
             }
         }

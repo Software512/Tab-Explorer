@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
     overviewUrl: "short",     // address in tab tooltips: "hidden", "short" or "full"
     allTabsUrl: "short",
     onePerWindow: false,      // opening Tab Explorer reuses its tab in the current window
+    hideAccessBanner: false,  // "Do not show again" on the site access banner (access.js)
 };
 var settings = loadSettings();
 
@@ -33,6 +34,7 @@ function saveSettings(changes) {
 function applySettings() {
     applyTheme();
     showSettings();
+    showAccess();
     scheduleRender();
 }
 

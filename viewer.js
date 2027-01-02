@@ -831,7 +831,7 @@ addEventListener("click", async (e) => {
     // A click on blank space (not a tab, group, window title, menu or the
     // right-click menu) unticks every tab. Browsers don't send a click after a
     // drag or a touch scroll, and touch drags swallow theirs.
-    if (!e.target.closest(".tabContainer, .tabGroupHeader, .windowSection > summary, #menuBar, #contextMenu")) {
+    if (!e.target.closest(".tabContainer, .tabGroupHeader, .windowSection > summary, #menuBar, #accessBanner, #contextMenu")) {
         clearSelection();
         return;
     }
@@ -1240,8 +1240,9 @@ function handleDragOver(e) {
     if (!drag) return;
     e.dataTransfer.dropEffect = "move";
 
-    // Over the menu bar, letting go does nothing: show the original places.
-    if (e.target.closest("#menuBar")) {
+    // Over the menu bar or the banner under it, letting go does nothing: show
+    // the original places.
+    if (e.target.closest("#menuBar, #accessBanner")) {
         restoreDragOrigin();
         return;
     }
